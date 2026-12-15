@@ -1137,3 +1137,80 @@ def send_contact_received_admin_alert(
     return _send_smtp_email(admin_target, email_subject, html, text)
 
 
+# ─── 14. OFFER LETTER INFORMATION RECEIVED CONFIRMATION ──────────────────────
+
+def send_offer_letter_info_received_email(
+    student_email: str,
+    student_name: str,
+    reference_code: str,
+    college_name: str,
+    college_uid: str,
+    internship_domain: str,
+    duration: str,
+    start_date: str,
+    end_date: str,
+) -> bool:
+    """Dispatched when a student submits their details for Offer Letter generation."""
+    display_name = student_name or student_email.split("@")[0]
+    subject = f"📄 Offer Letter Information Received ({reference_code}) | InternVision Tech"
+
+    body_html = f"""
+    <p style="margin: 0 0 14px;">Dear <strong style="color: #0f172a;">{escape(display_name)}</strong>,</p>
+    <p style="margin: 0 0 16px;">
+      Thank you for submitting your official <strong>Offer Letter Information</strong> to <strong>InternVision Tech</strong>.
+      Our HR & Verification Desk has logged your academic, identity, and internship details for review.
+    </p>
+
+    <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #2563eb; padding: 16px 18px; border-radius: 8px; margin: 18px 0; box-sizing: border-box; width: 100%;">
+      <h3 style="margin: 0 0 10px 0; font-size: 13px; font-weight: 700; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px;">
+        Offer Letter Submission Summary
+      </h3>
+      <table role="presentation" width="100%" style="width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; color: #1e293b; line-height: 1.8;">
+        <tr>
+          <td style="width: 40%; padding: 3px 0; vertical-align: top; font-weight: 600;">Reference ID:</td>
+          <td style="width: 60%; padding: 3px 0; vertical-align: top; font-family: monospace; font-weight: bold; color: #2563eb;">{escape(reference_code)}</td>
+        </tr>
+        <tr>
+          <td style="width: 40%; padding: 3px 0; vertical-align: top; font-weight: 600;">College / University:</td>
+          <td style="width: 60%; padding: 3px 0; vertical-align: top;">{escape(college_name)}</td>
+        </tr>
+        <tr>
+          <td style="width: 40%; padding: 3px 0; vertical-align: top; font-weight: 600;">College UID / Roll No:</td>
+          <td style="width: 60%; padding: 3px 0; vertical-align: top; font-family: monospace;">{escape(college_uid)}</td>
+        </tr>
+        <tr>
+          <td style="width: 40%; padding: 3px 0; vertical-align: top; font-weight: 600;">Internship Domain:</td>
+          <td style="width: 60%; padding: 3px 0; vertical-align: top; font-weight: bold;">{escape(internship_domain)}</td>
+        </tr>
+        <tr>
+          <td style="width: 40%; padding: 3px 0; vertical-align: top; font-weight: 600;">Duration & Tenure:</td>
+          <td style="width: 60%; padding: 3px 0; vertical-align: top;">{escape(duration)} ({escape(start_date)} to {escape(end_date)})</td>
+        </tr>
+      </table>
+    </div>
+
+    <p style="font-size: 13px; color: #475569; line-height: 1.6;">
+      Once our team verifies your passport photograph, college UID, and resume, your official Offer Letter will be processed and dispatched to your email.
+    </p>
+    """
+
+    html = _build_base_email_template(
+        badge_text="Offer Letter Info Logged",
+        badge_color="#2563eb",
+        title="Offer Letter Details Received",
+        body_content_html=body_html,
+        cta_text="Check Submission Status →",
+        cta_url="https://www.internvisiontech.me/offer-letter",
+        accent_color="#2563eb",
+    )
+
+    text = (
+        f"Dear {display_name},\n\n"
+        f"Your Offer Letter Information ({reference_code}) for {internship_domain} ({duration}) "
+        f"has been received by InternVision Tech.\nCollege: {college_name} (UID: {college_uid})\n"
+        f"Tenure: {start_date} to {end_date}\n\nBest regards,\nInternVision Tech HR"
+    )
+    return _send_smtp_email(student_email, subject, html, text)
+
+
+

@@ -6,6 +6,7 @@ from app.shared.database import get_db
 from app.shared.security import decode_access_token
 from app.auth.models import Admin
 from app.internship.models import InternshipApplication
+from app.offer_letters.models import OfferLetterRequest
 from app.payments.models import Payment
 from app.export.excel import excel_service
 
@@ -116,5 +117,40 @@ def export_payments_excel(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={
             "Content-Disposition": "attachment; filename=internvision_payments.xlsx"
+        }
+    )
+
+
+@router.get("/offer-letters")
+def export_offer_letters_excel(
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    duration: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_admin: Admin = Depends(get_admin_for_export)
+):
+    query = db.query(OfferLetterRequest)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        query = query.filter(
+            OfferLetterRequest.full_name.ilike(pattern) |
+            OfferLetterRequest.email.ilike(pattern) |
+            OfferLetterRequest.college_name.ilike(pattern) |
+            OfferLetterRequest.college_uid.ilike(pattern) |
+            OfferLetterRequest.reference_code.ilike(pattern)
+        )
+    if status and status != "all":
+        query = query.filter(OfferLetterRequest.status == status)
+    if duration and duration != "all":
+        query = query.filter(OfferLetterRequest.duration == duration)
+
+    records = query.order_by(OfferLetterRequest.created_at.desc()).all()
+    excel_bytes = excel_service.generate_offer_letters_excel(records)
+
+    return Response(
+        content=excel_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": "attachment; filename=internvision_offer_letter_requests.xlsx"
         }
     )

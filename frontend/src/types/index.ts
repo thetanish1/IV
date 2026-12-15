@@ -352,5 +352,54 @@ export interface CurrentAdminProfile {
   created_at?: string | null;
 }
 
+export interface OfferLetterRequestInput {
+  full_name: string;
+  email: string;
+  phone: string;
+  alternate_phone?: string;
+  date_of_birth?: string;
+  gender?: string;
+  student_address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  passport_photo_url: string;
+  passport_photo_original_name?: string;
+  college_uid: string;
+  college_name: string;
+  college_address: string;
+  degree_branch: string;
+  year_of_study: string;
+  cgpa?: string;
+  tpo_name?: string;
+  tpo_email?: string;
+  internship_domain: string;
+  duration: string;
+  start_date: string;
+  end_date: string;
+  internship_mode: string;
+  program_type?: string;
+  application_ref?: string;
+  resume_filename: string;
+  resume_original_name?: string;
+  linkedin_url?: string;
+  github_url?: string;
+  portfolio_url?: string;
+  skills?: string;
+  additional_notes?: string;
+  declaration_accepted: boolean;
+}
+
+export interface OfferLetterRequestItem extends OfferLetterRequestInput {
+  id: number;
+  reference_code?: string | null;
+  status: string;
+  offer_letter_number?: string | null;
+  admin_notes?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+
 
 

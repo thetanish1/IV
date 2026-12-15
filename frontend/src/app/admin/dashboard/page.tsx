@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo, Suspense } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Video,
   Trophy,
+  FileBadge2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { trackAdminAction } from "@/lib/admin-telemetry";
@@ -117,6 +118,10 @@ const BestInternsTab = dynamic(
   () => import("@/components/admin/tabs/BestInternsTab"),
   { loading: TabLoadingSkeleton }
 );
+const OfferLettersTab = dynamic(
+  () => import("@/components/admin/tabs/OfferLettersTab"),
+  { loading: TabLoadingSkeleton }
+);
 
 const apiBase = (
   process.env.NEXT_PUBLIC_API_URL ||
@@ -135,6 +140,7 @@ export type TabKey =
   | "sessions"
   | "best_interns"
   | "applicants"
+  | "offer_letters"
   | "submissions"
   | "unlocks"
   | "doubts"
@@ -232,26 +238,11 @@ function AdminDashboardContent() {
     return true;
   }, []);
 
-  // Fetch admin profile
-  const fetchAdminProfile = useCallback(async () => {
-    try {
-      let res: any = null;
-      try {
-        res = await apiRequest<any>("/auth/me", { method: "GET" });
-      } catch {
-        res = await apiRequest<any>("/admin/me", { method: "GET" });
-      }
-      if (res && (res.admin || res.email)) {
-        setCurrentAdmin(res.admin || res);
-      }
-    } catch {
-      // Ignored
-    }
-  }, []);
+  const isFetchingRef = useRef(false);
 
   const fetchStats = useCallback(async () => {
     try {
-      const statsRes = await apiRequest<any>("/admin/stats");
+      const statsRes = await apiRequest<any>("/admin/stats", {}, 15000, 0);
       if (statsRes) {
         setStats(statsRes.stats || statsRes);
       }
@@ -261,25 +252,63 @@ function AdminDashboardContent() {
   }, []);
 
   const fetchAllData = useCallback(async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     try {
       setRefreshing(true);
 
-      // 1. Fetch authenticated admin profile first
-      let adminObj = currentAdmin;
+      // Optimistically decode admin profile from JWT so UI & permissions are ready immediately
+      let adminObj: any = null;
       try {
-        let resMe: any = null;
-        try {
-          resMe = await apiRequest<any>("/auth/me");
-        } catch {
-          resMe = await apiRequest<any>("/admin/me");
-        }
-        if (resMe) {
-          adminObj = resMe.admin || resMe;
-          setCurrentAdmin(adminObj);
+        const tok = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        if (tok) {
+          const parts = tok.split(".");
+          if (parts.length === 3) {
+            const payload = JSON.parse(atob(parts[1]));
+            adminObj = {
+              email: payload.sub,
+              role: payload.role || "super_admin",
+              full_name: payload.name || payload.sub,
+              is_super_admin: (payload.role || "super_admin") === "super_admin",
+            };
+            setCurrentAdmin((prev: any) => prev || adminObj);
+          }
         }
       } catch {}
 
-      const isSuper = adminObj?.is_super_admin || (adminObj?.role || "").toLowerCase().trim() === "super_admin";
+      // Phase 1 (Critical Path): Fetch admin profile, stats, and settings in parallel with fast timeout
+      const [meRes, statsRes, settingsRes] = await Promise.allSettled([
+        apiRequest<any>("/admin/me", {}, 15000, 0),
+        apiRequest<any>("/admin/stats", {}, 15000, 0),
+        apiRequest<any>("/admin/settings", {}, 15000, 0),
+      ]);
+
+      if (meRes.status === "fulfilled" && meRes.value) {
+        adminObj = meRes.value.admin || meRes.value;
+        setCurrentAdmin(adminObj);
+      }
+      if (statsRes.status === "fulfilled" && statsRes.value) {
+        setStats(statsRes.value.stats || statsRes.value);
+      }
+      if (settingsRes.status === "fulfilled" && settingsRes.value) {
+        const sData = settingsRes.value.settings || settingsRes.value || {};
+        const isCourses = sData.show_courses === true || sData.show_courses === "true" || sData.courses_enabled === true;
+        const isCareers = sData.show_careers === true || sData.show_careers === "true" || sData.careers_enabled === true;
+        const isSessions = sData.show_sessions !== false && sData.show_sessions !== "false" && sData.sessions_enabled !== false;
+        setSettings({
+          show_courses: isCourses,
+          show_careers: isCareers,
+          show_sessions: isSessions,
+          courses_enabled: isCourses,
+          careers_enabled: isCareers,
+          sessions_enabled: isSessions,
+        });
+      }
+
+      // Unblock UI immediately after core stats/profile load
+      setLoading(false);
+
+      const isSuper = adminObj?.is_super_admin || (adminObj?.role || "").toLowerCase().trim() === "super_admin" || !adminObj;
       const aliasMap: Record<string, string> = {
         resolve_doubts: "doubts",
         doubt: "doubts",
@@ -305,159 +334,93 @@ function AdminDashboardContent() {
       const normalizedPerms = new Set(
         permsList.map((p) => aliasMap[p.toLowerCase().trim()] || p.toLowerCase().trim())
       );
-
-      const roleKey = (adminObj?.role || "").toLowerCase().trim();
-      if (roleKey === "finance_manager" || roleKey === "payment_management") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("payments");
-      } else if (roleKey === "doubts_only" || roleKey === "doubt_resolver" || roleKey === "support_desk") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("doubts");
-        normalizedPerms.add("contacts");
-      } else if (roleKey === "technical_mentor") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("submissions");
-        normalizedPerms.add("unlocks");
-        normalizedPerms.add("doubts");
-      } else if (roleKey === "internship_manager" || roleKey === "mentor") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("applications");
-        normalizedPerms.add("submissions");
-        normalizedPerms.add("unlocks");
-        normalizedPerms.add("doubts");
-        normalizedPerms.add("certificates");
-      } else if (roleKey === "course_coordinator" || roleKey === "admissions") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("enrollments");
-        normalizedPerms.add("payments");
-        normalizedPerms.add("certificates");
-        normalizedPerms.add("contacts");
-      } else if (roleKey === "auditor") {
-        normalizedPerms.add("overview");
-        normalizedPerms.add("payments");
-        normalizedPerms.add("submissions");
-      }
-
       const canAccess = (k: string) => isSuper || normalizedPerms.has(k);
 
-      // Only query endpoints that the current session is authorized for
-      const promises: Promise<{ key: string; data: any } | null>[] = [];
+      // Phase 2 (Non-blocking): Populate secondary tabs & sidebar badge counts in parallel
+      const secondaryCalls: Promise<void>[] = [];
 
-      if (canAccess("overview")) {
-        promises.push(
-          apiRequest<any>("/admin/stats")
-            .then((data) => ({ key: "stats", data }))
-            .catch(() => null)
-        );
-      }
       if (canAccess("users")) {
-        promises.push(
-          apiRequest<any>("/admin/users")
-            .then((data) => ({ key: "users", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/users", {}, 15000, 0)
+            .then((data) => { if (data) setUsers(data.items || data.users || data || []); })
+            .catch(() => {})
         );
       }
       if (canAccess("enrollments")) {
-        promises.push(
-          apiRequest<any>("/admin/registrations")
-            .then((data) => ({ key: "registrations", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/registrations", {}, 15000, 0)
+            .then((data) => { if (data) setRegistrations(data.items || data.registrations || data || []); })
+            .catch(() => {})
         );
       }
       if (canAccess("payments")) {
-        promises.push(
-          apiRequest<any>("/admin/payments")
-            .then((data) => ({ key: "payments", data }))
-            .catch(() => null)
-        );
-      }
-      if (canAccess("settings")) {
-        promises.push(
-          apiRequest<any>("/admin/settings")
-            .then((data) => ({ key: "settings", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/payments", {}, 15000, 0)
+            .then((data) => { if (data) setPayments(data.items || data.payments || data || []); })
+            .catch(() => {})
         );
       }
       if (canAccess("contacts")) {
-        promises.push(
-          apiRequest<any>("/admin/contacts")
-            .then((data) => ({ key: "contacts", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/contacts", {}, 15000, 0)
+            .then((data) => {
+              const list = data?.items || data?.contacts || data || [];
+              if (Array.isArray(list)) {
+                setTotalContactsCount(data?.total ?? list.length);
+                setNewContactsCount(list.filter((c: any) => c.status === "pending" || c.status === "new" || !c.status).length);
+              }
+            })
+            .catch(() => {})
         );
       }
       if (canAccess("submissions")) {
-        promises.push(
-          apiRequest<any>("/admin/submissions")
-            .then((data) => ({ key: "submissions", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/submissions", {}, 15000, 0)
+            .then((data) => {
+              const list = data?.items || data?.submissions || data || [];
+              if (Array.isArray(list)) {
+                setSubmissionsCount(list.filter((s: any) => s.status === "submitted" || s.status === "pending").length);
+              }
+            })
+            .catch(() => {})
         );
       }
       if (canAccess("unlocks")) {
-        promises.push(
-          apiRequest<any>("/admin/unlock-requests")
-            .then((data) => ({ key: "unlocks", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/unlock-requests", {}, 15000, 0)
+            .then((data) => {
+              const list = data?.items || data?.unlock_requests || data || [];
+              if (Array.isArray(list)) {
+                setUnlockRequestsCount(list.filter((u: any) => u.status === "pending").length);
+              }
+            })
+            .catch(() => {})
         );
       }
       if (canAccess("doubts")) {
-        promises.push(
-          apiRequest<any>("/admin/doubts")
-            .then((data) => ({ key: "doubts", data }))
-            .catch(() => null)
+        secondaryCalls.push(
+          apiRequest<any>("/admin/doubts", {}, 15000, 0)
+            .then((data) => {
+              const list = data?.items || data?.doubts || data || [];
+              if (Array.isArray(list)) {
+                setDoubtsCount(list.filter((d: any) => d.status === "open" || d.status === "pending").length);
+              }
+            })
+            .catch(() => {})
         );
       }
 
-      const results = await Promise.all(promises);
-      for (const item of results) {
-        if (!item || !item.data) continue;
-        const { key, data } = item;
-        if (key === "stats") setStats(data.stats || data);
-        if (key === "users") setUsers(data.items || data.users || data || []);
-        if (key === "registrations") setRegistrations(data.items || data.registrations || data || []);
-        if (key === "payments") setPayments(data.items || data.payments || data || []);
-        if (key === "settings") {
-          const sData = data.settings || data || {};
-          const isCourses = sData.show_courses === true || sData.show_courses === "true" || sData.courses_enabled === true;
-          const isCareers = sData.show_careers === true || sData.show_careers === "true" || sData.careers_enabled === true;
-          const isSessions = sData.show_sessions !== false && sData.show_sessions !== "false" && sData.sessions_enabled !== false;
-          setSettings({
-            show_courses: isCourses,
-            show_careers: isCareers,
-            show_sessions: isSessions,
-            courses_enabled: isCourses,
-            careers_enabled: isCareers,
-            sessions_enabled: isSessions,
-          });
-        }
-        if (key === "admins") setSubAdmins(data.admins || data || []);
-        if (key === "contacts") {
-          const list = data.items || data.contacts || data || [];
-          setTotalContactsCount(list.length);
-          setNewContactsCount(list.filter((c: any) => c.status === "pending" || !c.status).length);
-        }
-        if (key === "submissions") {
-          const list = data.items || data.submissions || data || [];
-          setSubmissionsCount(list.filter((s: any) => s.status === "submitted" || s.status === "pending").length);
-        }
-        if (key === "unlocks") {
-          const list = data.items || data.unlock_requests || data || [];
-          setUnlockRequestsCount(list.filter((u: any) => u.status === "pending").length);
-        }
-        if (key === "doubts") {
-          const list = data.items || data.doubts || data || [];
-          setDoubtsCount(list.filter((d: any) => d.status === "open" || d.status === "pending").length);
-        }
-      }
+      await Promise.allSettled(secondaryCalls);
     } finally {
+      isFetchingRef.current = false;
       setRefreshing(false);
       setLoading(false);
     }
-  }, [currentAdmin]);
+  }, []);
 
   useEffect(() => {
-    fetchAdminProfile();
     fetchAllData();
-  }, [fetchAdminProfile, fetchAllData]);
+  }, [fetchAllData]);
 
   // Operations Handlers
   const handleRegistrationStatusChange = async (regId: string, status: "approved" | "rejected") => {
@@ -615,6 +578,7 @@ function AdminDashboardContent() {
     sessions: "overview",
     best_interns: "overview",
     applicants: "applications",
+    offer_letters: "applications",
     submissions: "submissions",
     unlocks: "unlocks",
     doubts: "doubts",
@@ -656,6 +620,13 @@ function AdminDashboardContent() {
             label: "Applications",
             icon: <Users className="w-4 h-4" />,
             count: stats?.total_applications,
+            perm: "applications",
+          },
+          {
+            key: "offer_letters",
+            label: "Offer Letter Info",
+            icon: <FileBadge2 className="w-4 h-4 text-blue-500" />,
+            badge: "New",
             perm: "applications",
           },
           {
@@ -754,6 +725,11 @@ function AdminDashboardContent() {
       title: "Applications",
       subtitle: "Review candidate profiles, download resumes, and manage acceptance status.",
       icon: <Users className="w-5 h-5 text-brand-600 dark:text-brand-400" />,
+    },
+    offer_letters: {
+      title: "Offer Letter Student Details",
+      subtitle: "Review College UIDs, addresses, passport photos, and resumes submitted for Offer Letters.",
+      icon: <FileBadge2 className="w-5 h-5 text-brand-600 dark:text-brand-400" />,
     },
     submissions: {
       title: "Task Submissions",
@@ -897,6 +873,17 @@ function AdminDashboardContent() {
                       }}
                       getResumeUrl={getResumeUrl}
                       onRefreshStats={fetchStats}
+                    />
+                  )}
+
+                  {activeTab === "offer_letters" && (
+                    <OfferLettersTab
+                      onPreviewResume={(url, name) => {
+                        setPreviewResumeUrl(url);
+                        setPreviewResumeTitle(name);
+                      }}
+                      onZoomImage={(url) => setExpandedImage(url)}
+                      getResumeUrl={getResumeUrl}
                     />
                   )}
 

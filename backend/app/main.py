@@ -35,6 +35,8 @@ from app.best_interns.router import router as best_interns_router
 from app.shared.contact_models import ContactQuery
 from app.shared.contact_router import router as contact_router
 from app.shared.settings_router import router as settings_router
+from app.offer_letters.models import OfferLetterRequest
+from app.offer_letters.router import router as offer_letters_router
 from fastapi.staticfiles import StaticFiles
 import os
 
@@ -321,6 +323,7 @@ for r in [
     mailer_router,
     contact_router,
     settings_router,
+    offer_letters_router,
 ]:
     app.include_router(r, prefix="/api")
     app.include_router(r)
@@ -330,6 +333,7 @@ uploads_path = os.path.join(os.path.dirname(__file__), "..", "uploads")
 os.makedirs(uploads_path, exist_ok=True)
 os.makedirs(os.path.join(uploads_path, "sessions"), exist_ok=True)
 os.makedirs(os.path.join(uploads_path, "interns"), exist_ok=True)
+os.makedirs(os.path.join(uploads_path, "passports"), exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=uploads_path), name="uploads")
 
 # Direct fallback route aliases for admin profile & legacy requests
@@ -361,27 +365,8 @@ from fastapi.responses import JSONResponse, Response
 @app.get("/settings")
 @app.get("/api/settings")
 def get_public_settings(response: Response, db: Session = Depends(get_db)):
-    from app.shared.settings_models import SiteSetting
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    rows = db.query(SiteSetting).all()
-    settings_dict = {
-        "show_courses": "false",
-        "show_careers": "false",
-    }
-    for r in rows:
-        settings_dict[r.key] = str(r.value or "false").lower()
-
-    show_courses_val = settings_dict.get("show_courses", "false") == "true"
-    show_careers_val = settings_dict.get("show_careers", "false") == "true"
-
-    return {
-        "show_courses": show_courses_val,
-        "show_careers": show_careers_val,
-        "courses_enabled": show_courses_val,
-        "careers_enabled": show_careers_val,
-    }
+    from app.shared.settings_router import get_site_settings
+    return get_site_settings(response, db)
 
 @app.get("/health/live")
 @app.get("/api/health/live")

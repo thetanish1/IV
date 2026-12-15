@@ -1,9 +1,10 @@
 import math
+import time
 from datetime import datetime
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Tuple
 from fastapi import APIRouter, Depends, Query, HTTPException, BackgroundTasks, Body
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, text
 from app.shared.database import get_db
 from app.shared.dependencies import (
     get_current_admin,
@@ -45,52 +46,68 @@ def get_admin_profile(current_admin: Admin = Depends(get_current_admin)):
 
 # ─── 1. Dashboard Overview & Statistics ──────────────────────────────────────
 
+_STATS_CACHE: Optional[Tuple[float, DashboardStats]] = None
+_STATS_CACHE_TTL = 30.0
+
+
 @router.get("/stats", response_model=DashboardStats)
 def get_stats(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin)
 ):
-    """Platform KPI metrics and aggregate telemetry overview."""
-    total_apps = db.query(InternshipApplication).count()
-    pending_apps = db.query(InternshipApplication).filter(InternshipApplication.status == "pending").count()
-    total_regs = db.query(CourseRegistration).count()
-    
-    # Calculate captured revenue
-    total_rev = db.query(func.sum(Payment.amount_inr))\
-                  .filter(Payment.status.in_(["captured", "success"]))\
-                  .scalar() or 0.0
+    """Platform KPI metrics and aggregate telemetry overview in a single SQL round-trip."""
+    global _STATS_CACHE
+    bind_url = str(getattr(getattr(db, "bind", None), "url", ""))
+    use_cache = not bind_url.startswith("sqlite")
+    if use_cache and _STATS_CACHE and (time.monotonic() - _STATS_CACHE[0]) < _STATS_CACHE_TTL:
+        return _STATS_CACHE[1]
 
-    successful_pmts = db.query(Payment)\
-                        .filter(Payment.status.in_(["captured", "success"]))\
-                        .count()
-
-    total_pmts = db.query(Payment).count()
-
-    total_users_count = 0
     try:
-        total_users_count = db.query(SiteUser).count()
-    except Exception:
-        pass
+        row = db.execute(text("""
+            SELECT
+                (SELECT COUNT(*) FROM internship_applications) AS total_apps,
+                (SELECT COUNT(*) FROM internship_applications WHERE status = 'pending') AS pending_apps,
+                (SELECT COUNT(*) FROM course_registrations) AS total_regs,
+                (SELECT COALESCE(SUM(amount_inr), 0) FROM payments WHERE status IN ('captured', 'success')) AS total_rev,
+                (SELECT COUNT(*) FROM payments WHERE status IN ('captured', 'success')) AS successful_pmts,
+                (SELECT COUNT(*) FROM payments) AS total_pmts,
+                (SELECT COUNT(*) FROM site_users) AS total_users_count,
+                (SELECT COUNT(*) FROM contact_queries) AS total_contacts_count,
+                (SELECT COUNT(*) FROM contact_queries WHERE status = 'pending') AS new_contacts_count
+        """)).mappings().first()
 
-    total_contacts_count = 0
-    new_contacts_count = 0
-    try:
-        total_contacts_count = db.query(ContactQuery).count()
-        new_contacts_count = db.query(ContactQuery).filter(ContactQuery.status == "pending").count()
+        result = DashboardStats(
+            total_applications=int(row["total_apps"] or 0),
+            pending_applications=int(row["pending_apps"] or 0),
+            total_registrations=int(row["total_regs"] or 0),
+            total_revenue_inr=int(row["total_rev"] or 0),
+            successful_payments=int(row["successful_pmts"] or 0),
+            total_payments=int(row["total_pmts"] or 0),
+            total_users=int(row["total_users_count"] or 0),
+            total_contacts=int(row["total_contacts_count"] or 0),
+            new_contacts=int(row["new_contacts_count"] or 0),
+        )
+        if use_cache:
+            _STATS_CACHE = (time.monotonic(), result)
+        return result
     except Exception:
-        pass
-
-    return DashboardStats(
-        total_applications=total_apps,
-        pending_applications=pending_apps,
-        total_registrations=total_regs,
-        total_revenue_inr=int(total_rev),
-        successful_payments=successful_pmts,
-        total_payments=total_pmts,
-        total_users=total_users_count,
-        total_contacts=total_contacts_count,
-        new_contacts=new_contacts_count
-    )
+        total_apps = db.query(InternshipApplication).count()
+        pending_apps = db.query(InternshipApplication).filter(InternshipApplication.status == "pending").count()
+        total_regs = db.query(CourseRegistration).count()
+        total_rev = db.query(func.sum(Payment.amount_inr)).filter(Payment.status.in_(["captured", "success"])).scalar() or 0.0
+        successful_pmts = db.query(Payment).filter(Payment.status.in_(["captured", "success"])).count()
+        total_pmts = db.query(Payment).count()
+        return DashboardStats(
+            total_applications=total_apps,
+            pending_applications=pending_apps,
+            total_registrations=total_regs,
+            total_revenue_inr=int(total_rev),
+            successful_payments=successful_pmts,
+            total_payments=total_pmts,
+            total_users=0,
+            total_contacts=0,
+            new_contacts=0,
+        )
 
 
 # ─── 2. Registered Users Management ──────────────────────────────────────────
