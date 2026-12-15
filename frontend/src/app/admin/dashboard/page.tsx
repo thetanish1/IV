@@ -214,6 +214,7 @@ function AdminDashboardContent() {
   const [submissionsCount, setSubmissionsCount] = useState(0);
   const [unlockRequestsCount, setUnlockRequestsCount] = useState(0);
   const [doubtsCount, setDoubtsCount] = useState(0);
+  const [offerLettersPendingCount, setOfferLettersPendingCount] = useState(0);
 
   // Modals Root State
   const [previewResumeUrl, setPreviewResumeUrl] = useState<string | null>(null);
@@ -240,16 +241,33 @@ function AdminDashboardContent() {
 
   const isFetchingRef = useRef(false);
 
+  const fetchOfferLettersPendingCount = useCallback(async () => {
+    try {
+      const countRes = await apiRequest<{ pending_count: number }>(
+        "/admin/offer-letters/pending-count",
+        {},
+        10000,
+        0
+      );
+      if (countRes && typeof countRes.pending_count === "number") {
+        setOfferLettersPendingCount(countRes.pending_count);
+      }
+    } catch {
+      // Ignored during background polling
+    }
+  }, []);
+
   const fetchStats = useCallback(async () => {
     try {
       const statsRes = await apiRequest<any>("/admin/stats", {}, 15000, 0);
       if (statsRes) {
         setStats(statsRes.stats || statsRes);
       }
+      fetchOfferLettersPendingCount();
     } catch {
       // Ignored
     }
-  }, []);
+  }, [fetchOfferLettersPendingCount]);
 
   const fetchAllData = useCallback(async () => {
     if (isFetchingRef.current) return;
@@ -282,6 +300,7 @@ function AdminDashboardContent() {
         apiRequest<any>("/admin/stats", {}, 15000, 0),
         apiRequest<any>("/admin/settings", {}, 15000, 0),
       ]);
+      fetchOfferLettersPendingCount();
 
       if (meRes.status === "fulfilled" && meRes.value) {
         adminObj = meRes.value.admin || meRes.value;
@@ -421,6 +440,14 @@ function AdminDashboardContent() {
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
+
+  // Periodically refresh lightweight Offer Letter pending badge (~30s interval)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      fetchOfferLettersPendingCount();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [fetchOfferLettersPendingCount]);
 
   // Operations Handlers
   const handleRegistrationStatusChange = async (regId: string, status: "approved" | "rejected") => {
@@ -595,7 +622,7 @@ function AdminDashboardContent() {
   const navGroups: NavGroup[] = useMemo(() => {
     const rawGroups: {
       groupTitle: string;
-      items: { key: TabKey; label: string; icon: React.ReactNode; count?: number; badge?: string; perm: string }[];
+      items: { key: TabKey; label: string; icon: React.ReactNode; count?: number; maxCount?: number; badge?: string; perm: string }[];
     }[] = [
       {
         groupTitle: "Core & Platform",
@@ -626,7 +653,8 @@ function AdminDashboardContent() {
             key: "offer_letters",
             label: "Offer Letter Info",
             icon: <FileBadge2 className="w-4 h-4 text-blue-500" />,
-            badge: "New",
+            count: offerLettersPendingCount,
+            maxCount: 99,
             perm: "applications",
           },
           {
@@ -884,6 +912,7 @@ function AdminDashboardContent() {
                       }}
                       onZoomImage={(url) => setExpandedImage(url)}
                       getResumeUrl={getResumeUrl}
+                      onStatusUpdated={fetchOfferLettersPendingCount}
                     />
                   )}
 

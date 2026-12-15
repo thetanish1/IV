@@ -395,6 +395,11 @@ export interface OfferLetterRequestItem extends OfferLetterRequestInput {
   reference_code?: string | null;
   status: string;
   offer_letter_number?: string | null;
+  issued_at?: string | null;
+  email_sent_at?: string | null;
+  email_recipients?: string | null;
+  email_error?: string | null;
+  email_warning?: string | null;
   admin_notes?: string | null;
   created_at: string;
   updated_at: string;

@@ -15,17 +15,22 @@ import {
   MapPin,
   Building2,
   User,
+  Download,
+  Send,
+  AlertTriangle,
 } from "lucide-react";
 import { OfferLetterRequestItem, PaginatedResult } from "@/types";
 import { apiRequest, getImageUrl } from "@/lib/api-client";
 import { FadeIn } from "@/components/animations/FadeIn";
 import Pagination from "../common/Pagination";
 import AdminSearchBar from "../common/AdminSearchBar";
+import OfferLetterPreviewModal from "./OfferLetterPreviewModal";
 
 interface OfferLettersTabProps {
   onPreviewResume: (url: string, name: string) => void;
   onZoomImage: (url: string) => void;
   getResumeUrl: (filename?: string | null) => string;
+  onStatusUpdated?: () => void;
 }
 
 const STATUS_BADGE_MAP: Record<string, { label: string; cls: string }> = {
@@ -55,6 +60,7 @@ export default function OfferLettersTab({
   onPreviewResume,
   onZoomImage,
   getResumeUrl,
+  onStatusUpdated,
 }: OfferLettersTabProps) {
   const [data, setData] = useState<PaginatedResult<OfferLetterRequestItem>>({
     total: 0,
@@ -71,10 +77,13 @@ export default function OfferLettersTab({
   const [exporting, setExporting] = useState(false);
 
   const [selected, setSelected] = useState<OfferLetterRequestItem | null>(null);
+  const [previewPdfRecord, setPreviewPdfRecord] = useState<OfferLetterRequestItem | null>(null);
   const [editStatus, setEditStatus] = useState("pending");
   const [editOfferNumber, setEditOfferNumber] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [resendingId, setResendingId] = useState<number | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<{ type: "success" | "warning"; text: string } | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const fetchRecords = useCallback(async () => {
@@ -113,11 +122,17 @@ export default function OfferLettersTab({
     setEditStatus(item.status || "pending");
     setEditOfferNumber(item.offer_letter_number || "");
     setEditNotes(item.admin_notes || "");
+    setStatusFeedback(
+      item.email_error
+        ? { type: "warning", text: `Last email attempt failed: ${item.email_error}` }
+        : null
+    );
   };
 
   const handleSaveStatus = async () => {
     if (!selected) return;
     setSaving(true);
+    setStatusFeedback(null);
     try {
       const updated = await apiRequest<OfferLetterRequestItem>(
         `/admin/offer-letters/${selected.id}/status`,
@@ -125,21 +140,70 @@ export default function OfferLettersTab({
           method: "PATCH",
           body: JSON.stringify({
             status: editStatus,
-            offer_letter_number: editOfferNumber,
             admin_notes: editNotes,
           }),
         }
       );
       setSelected(updated);
+      setEditOfferNumber(updated.offer_letter_number || "");
       setData((prev) => ({
         ...prev,
         items: prev.items.map((it) => (it.id === updated.id ? updated : it)),
       }));
-    } catch (err) {
+      if (updated.email_warning || updated.email_error) {
+        setStatusFeedback({
+          type: "warning",
+          text: updated.email_warning || `Email failed: ${updated.email_error}`,
+        });
+      } else {
+        setStatusFeedback({
+          type: "success",
+          text: updated.offer_letter_number
+            ? `Saved (${updated.status}). Offer Letter No: ${updated.offer_letter_number}`
+            : `Verification status saved (${updated.status}).`,
+        });
+      }
+      onStatusUpdated?.();
+    } catch (err: any) {
       console.error("Failed to update offer letter request", err);
-      alert("Failed to update offer letter status.");
+      alert(err?.message || "Failed to update offer letter status.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResendEmail = async (id: number) => {
+    setResendingId(id);
+    try {
+      const updated = await apiRequest<OfferLetterRequestItem>(
+        `/admin/offer-letters/${id}/resend-email`,
+        { method: "POST" }
+      );
+      if (selected?.id === updated.id) setSelected(updated);
+      if (previewPdfRecord?.id === updated.id) setPreviewPdfRecord(updated);
+      setData((prev) => ({
+        ...prev,
+        items: prev.items.map((it) => (it.id === updated.id ? updated : it)),
+      }));
+      if (updated.email_warning || updated.email_error) {
+        setStatusFeedback({
+          type: "warning",
+          text: updated.email_warning || `Resend failed: ${updated.email_error}`,
+        });
+      } else {
+        setStatusFeedback({
+          type: "success",
+          text: `Notification email resent to ${updated.email_recipients || updated.email}.`,
+        });
+      }
+    } catch (err: any) {
+      console.error("Failed to resend offer letter email", err);
+      setStatusFeedback({
+        type: "warning",
+        text: err?.message || "Failed to resend email notification.",
+      });
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -149,11 +213,13 @@ export default function OfferLettersTab({
     try {
       await apiRequest(`/admin/offer-letters/${id}`, { method: "DELETE" });
       if (selected?.id === id) setSelected(null);
+      if (previewPdfRecord?.id === id) setPreviewPdfRecord(null);
       setData((prev) => ({
         ...prev,
         total: Math.max(0, prev.total - 1),
         items: prev.items.filter((it) => it.id !== id),
       }));
+      onStatusUpdated?.();
     } catch (err) {
       console.error("Failed to delete offer letter record", err);
       alert("Failed to delete offer letter record.");
@@ -379,6 +445,15 @@ export default function OfferLettersTab({
 
                         <td className="px-5 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPdfRecord(item)}
+                              className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs font-semibold transition flex items-center gap-1"
+                              title="Preview & download official A4 Offer Letter PDF"
+                              aria-label={`Preview Offer Letter PDF for ${item.full_name}`}
+                            >
+                              <FileBadge2 className="w-3.5 h-3.5" /> PDF
+                            </button>
                             <button
                               type="button"
                               onClick={() => openModal(item)}
@@ -607,14 +682,13 @@ export default function OfferLettersTab({
                   </div>
                   <div className="space-y-1">
                     <label className="font-semibold text-gray-700 dark:text-gray-300">
-                      Official Offer Letter Number (Optional)
+                      Official Offer Letter Number
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. IVT/OL/2026/0012"
-                      value={editOfferNumber}
-                      onChange={(e) => setEditOfferNumber(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-[#2E2E33] bg-white dark:bg-[#1F1F23] text-gray-900 dark:text-white font-mono"
+                      readOnly
+                      value={editOfferNumber || "Auto-assigned on first 'Issued' save (IVT/OL/YYYY/NNNN)"}
+                      className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-[#2E2E33] bg-gray-100 dark:bg-[#141417] text-gray-700 dark:text-gray-300 font-mono cursor-not-allowed"
                     />
                   </div>
                 </div>
@@ -630,14 +704,66 @@ export default function OfferLettersTab({
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(selected.id, selected.full_name)}
-                    className="px-3 py-2 bg-red-50 hover:bg-red-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-red-600 dark:text-rose-400 border border-red-200 dark:border-rose-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                {statusFeedback && (
+                  <div
+                    className={`p-3 rounded-lg text-xs flex items-center justify-between gap-3 border ${
+                      statusFeedback.type === "warning"
+                        ? "bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300"
+                    }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
-                  </button>
+                    <div className="flex items-center gap-2">
+                      {statusFeedback.type === "warning" ? (
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{statusFeedback.text}</span>
+                    </div>
+                  </div>
+                )}
+
+                {selected.email_sent_at && !selected.email_error && (
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                    Notification delivered to {selected.email_recipients || selected.email} at{" "}
+                    {new Date(selected.email_sent_at).toLocaleString()}.
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(selected.id, selected.full_name)}
+                      className="px-3 py-2 bg-red-50 hover:bg-red-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-red-600 dark:text-rose-400 border border-red-200 dark:border-rose-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPdfRecord(selected)}
+                      className="px-3 py-2 bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Preview / PDF
+                    </button>
+
+                    {(selected.status === "issued" || selected.status === "needs_correction") && (
+                      <button
+                        type="button"
+                        disabled={resendingId === selected.id}
+                        onClick={() => handleResendEmail(selected.id)}
+                        className="px-3 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 rounded-lg text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {resendingId === selected.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        Resend Email
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="button"
@@ -653,6 +779,13 @@ export default function OfferLettersTab({
             </div>
           </div>
         )}
+
+        <OfferLetterPreviewModal
+          record={previewPdfRecord}
+          onClose={() => setPreviewPdfRecord(null)}
+          onResendEmail={handleResendEmail}
+          resendingId={resendingId}
+        />
       </div>
     </FadeIn>
   );
