@@ -7,7 +7,10 @@ from app.payments.models import Payment
 from app.core.config import settings
 
 def seed_db():
+    from app.core.cache import response_cache
+
     Base.metadata.create_all(bind=engine)
+    response_cache.delete_prefix("courses:")
     db = SessionLocal()
     try:
         admins_to_seed = [

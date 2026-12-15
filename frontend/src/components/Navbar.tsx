@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
-import { Sparkles, BookOpen, GraduationCap, Phone, Shield, ShieldCheck, Menu, X, Home, Briefcase, User, LogOut, LogIn, Video, Trophy, ChevronDown, Building2, MapPin, Mail, Info, ArrowRight, Globe } from "lucide-react";
+import { Sparkles, BookOpen, GraduationCap, Phone, Shield, ShieldCheck, Menu, X, Home, Briefcase, User, LogOut, LogIn, Video, Trophy, ChevronDown, Building2, MapPin, Mail, Info, ArrowRight, Globe, FileBadge2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import UserAuthModal from "@/components/UserAuthModal";
 import { apiRequest } from "@/lib/api-client";
@@ -242,6 +242,16 @@ export default function Navbar() {
             >
               <GraduationCap className="w-4 h-4" />
               Internships
+            </Link>
+
+            <Link
+              href="/offer-letter"
+              className={`flex items-center gap-1.5 transition-colors ${
+                isActive("/offer-letter") ? "text-brand-400 font-semibold" : "text-ink-300 hover:text-white"
+              }`}
+            >
+              <FileBadge2 className="w-4 h-4 text-brand-400" />
+              Offer Letter
             </Link>
 
             {settings.show_sessions && (
@@ -484,6 +494,19 @@ export default function Navbar() {
               >
                 <GraduationCap className="w-4 h-4" />
                 Internships
+              </Link>
+
+              <Link
+                href="/offer-letter"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className={`flex items-center gap-2 px-4 py-3 border border-ink-800 transition-colors ${
+                  isActive("/offer-letter")
+                    ? "bg-brand-500/10 text-brand-400 font-semibold border-brand-500/20"
+                    : "bg-ink-900 text-ink-300 hover:text-white"
+                }`}
+              >
+                <FileBadge2 className="w-4 h-4 text-brand-400" />
+                Offer Letter Form
               </Link>
 
               {settings.show_sessions && (

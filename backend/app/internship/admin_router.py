@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional, List, Any
 from fastapi import APIRouter, Depends, Query, HTTPException, BackgroundTasks, Body
 from sqlalchemy.orm import Session
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from app.shared.database import get_db
 from app.shared.dependencies import require_permission
 from app.shared.email_service import (
@@ -145,6 +145,28 @@ def delete_application(
         raise HTTPException(status_code=500, detail=f"Failed to delete application: {str(e)}")
 
 
+def _load_application_lookup(db: Session, items: List[Any]):
+    """Batch-load matching InternshipApplication rows in one query to avoid N+1 round-trips."""
+    app_ids = {item.application_id for item in items if getattr(item, "application_id", None)}
+    emails = {item.student_email.strip().lower() for item in items if getattr(item, "student_email", None)}
+    if not app_ids and not emails:
+        return {}, {}
+
+    filters = []
+    if app_ids:
+        filters.append(InternshipApplication.id.in_(app_ids))
+    if emails:
+        filters.append(func.lower(InternshipApplication.email).in_(emails))
+
+    apps = db.query(InternshipApplication).filter(or_(*filters)).all()
+    by_id = {a.id: a for a in apps}
+    by_email = {}
+    for a in apps:
+        if a.email:
+            by_email.setdefault(a.email.strip().lower(), a)
+    return by_id, by_email
+
+
 # ─── 2. Student Submissions & Grading ───────────────────────────────────────
 
 @router.get("/submissions")
@@ -181,11 +203,10 @@ def get_student_submissions(
                  .limit(limit)\
                  .all()
 
+    apps_by_id, apps_by_email = _load_application_lookup(db, items)
     items_list = []
     for item in items:
-        app = db.query(InternshipApplication).filter(
-            (InternshipApplication.id == item.application_id) | (func.lower(InternshipApplication.email) == func.lower(item.student_email))
-        ).first()
+        app = apps_by_id.get(item.application_id) or apps_by_email.get((item.student_email or "").strip().lower())
         items_list.append({
             "id": item.id,
             "application_id": item.application_id,
@@ -288,11 +309,10 @@ def get_unlock_requests(
                  .limit(limit)\
                  .all()
 
+    apps_by_id, apps_by_email = _load_application_lookup(db, items)
     items_list = []
     for item in items:
-        app = db.query(InternshipApplication).filter(
-            (InternshipApplication.id == item.application_id) | (func.lower(InternshipApplication.email) == func.lower(item.student_email))
-        ).first()
+        app = apps_by_id.get(item.application_id) or apps_by_email.get((item.student_email or "").strip().lower())
         items_list.append({
             "id": item.id,
             "application_id": item.application_id,

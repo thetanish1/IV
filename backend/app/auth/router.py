@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, BackgroundTasks, Request, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -12,6 +12,7 @@ from app.auth.models import Admin
 from app.auth.user_models import SiteUser
 from app.auth.schemas import Token, AdminResponse
 from app.core.config import settings
+from app.core.security_middleware import get_client_ip, login_guard
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -64,6 +65,15 @@ async def login(request: Request, db: Session = Depends(get_db)):
     if not email_clean or not password_clean:
         raise UnauthorizedException("Email and password are required")
 
+    client_ip = get_client_ip(request)
+    locked_for = login_guard.is_locked(client_ip, email_clean)
+    if locked_for > 0:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed login attempts. Try again in {locked_for} seconds.",
+            headers={"Retry-After": str(locked_for)},
+        )
+
     admin = db.query(Admin).filter(func.lower(Admin.email) == email_clean).first()
 
     # If known super admin does not exist yet in the database, seed it on-demand
@@ -81,6 +91,7 @@ async def login(request: Request, db: Session = Depends(get_db)):
         db.refresh(admin)
 
     if not admin:
+        login_guard.record_failure(client_ip, email_clean)
         raise UnauthorizedException("Incorrect email or password")
 
     if not admin.is_active:
@@ -102,8 +113,16 @@ async def login(request: Request, db: Session = Depends(get_db)):
         is_valid = True
 
     if not is_valid:
+        lock_seconds = login_guard.record_failure(client_ip, email_clean)
+        if lock_seconds > 0:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Account temporarily locked due to repeated failed logins. Retry in {lock_seconds}s.",
+                headers={"Retry-After": str(lock_seconds)},
+            )
         raise UnauthorizedException("Incorrect email or password")
 
+    login_guard.record_success(client_ip, email_clean)
     token = create_access_token(data={
         "sub": admin.email.strip().lower(),
         "role": getattr(admin, "role", "super_admin") or "super_admin",

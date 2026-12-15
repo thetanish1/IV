@@ -16,6 +16,7 @@ import {
   Calendar,
   Video
 } from "lucide-react";
+import SystemOperationsPanel from "./SystemOperationsPanel";
 
 interface SettingsIAMTabProps {
   settings: {
@@ -233,6 +234,9 @@ export const SettingsIAMTab: React.FC<SettingsIAMTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Live Security, Network Scaling & Automation Controls */}
+      <SystemOperationsPanel />
     </div>
   );
 };

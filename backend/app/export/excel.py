@@ -165,4 +165,124 @@ class ExcelService:
         output.seek(0)
         return output.getvalue()
 
+    @staticmethod
+    def generate_offer_letters_excel(records: list) -> bytes:
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Offer Letter Requests"
+
+        header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+        thin_border = Border(
+            left=Side(style='thin', color='CBD5E1'),
+            right=Side(style='thin', color='CBD5E1'),
+            top=Side(style='thin', color='CBD5E1'),
+            bottom=Side(style='thin', color='CBD5E1')
+        )
+        alignment_center = Alignment(horizontal="center", vertical="center")
+        alignment_left = Alignment(horizontal="left", vertical="center")
+
+        headers = [
+            "Reference Code",
+            "Student Name",
+            "Email ID",
+            "Phone Number",
+            "Alternate Phone",
+            "Date of Birth",
+            "Gender",
+            "Student Address",
+            "City",
+            "State",
+            "PIN Code",
+            "College UID",
+            "College Name",
+            "College Address",
+            "Degree & Branch",
+            "Year of Study",
+            "CGPA / %",
+            "TPO / HOD Name",
+            "TPO Email",
+            "Internship Domain",
+            "Duration",
+            "Start Date",
+            "End Date",
+            "Mode",
+            "Program Type",
+            "Passport Photo URL",
+            "Resume File",
+            "LinkedIn URL",
+            "GitHub URL",
+            "Skills",
+            "Status",
+            "Offer Letter No.",
+            "Submitted At (UTC)",
+        ]
+        ws.append(headers)
+
+        for col_num in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_num)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = alignment_center
+            cell.border = thin_border
+
+        ws.row_dimensions[1].height = 28
+
+        for row_idx, rec in enumerate(records, 2):
+            created_str = rec.created_at.strftime("%Y-%m-%d %H:%M:%S") if getattr(rec, "created_at", None) else ""
+            row_data = [
+                getattr(rec, "reference_code", "") or f"#{rec.id}",
+                rec.full_name or "",
+                rec.email or "",
+                rec.phone or "",
+                getattr(rec, "alternate_phone", "") or "",
+                getattr(rec, "date_of_birth", "") or "",
+                getattr(rec, "gender", "") or "",
+                rec.student_address or "",
+                rec.city or "",
+                rec.state or "",
+                rec.pincode or "",
+                rec.college_uid or "",
+                rec.college_name or "",
+                rec.college_address or "",
+                rec.degree_branch or "",
+                rec.year_of_study or "",
+                getattr(rec, "cgpa", "") or "",
+                getattr(rec, "tpo_name", "") or "",
+                getattr(rec, "tpo_email", "") or "",
+                rec.internship_domain or "",
+                rec.duration or "",
+                rec.start_date or "",
+                rec.end_date or "",
+                rec.internship_mode or "",
+                getattr(rec, "program_type", "") or "",
+                rec.passport_photo_url or "",
+                rec.resume_filename or "",
+                getattr(rec, "linkedin_url", "") or "",
+                getattr(rec, "github_url", "") or "",
+                getattr(rec, "skills", "") or "",
+                (rec.status or "pending").upper(),
+                getattr(rec, "offer_letter_number", "") or "",
+                created_str,
+            ]
+            ws.append(row_data)
+
+            for col_idx in range(1, len(headers) + 1):
+                cell = ws.cell(row=row_idx, column=col_idx)
+                cell.border = thin_border
+                if col_idx in [1, 4, 6, 7, 11, 12, 21, 22, 23, 31, 33]:
+                    cell.alignment = alignment_center
+                else:
+                    cell.alignment = alignment_left
+
+        for col in ws.columns:
+            max_len = max(len(str(cell.value or '')) for cell in col)
+            col_letter = get_column_letter(col[0].column)
+            ws.column_dimensions[col_letter].width = min(max(max_len + 4, 14), 45)
+
+        output = io.BytesIO()
+        wb.save(output)
+        output.seek(0)
+        return output.getvalue()
+
 excel_service = ExcelService()

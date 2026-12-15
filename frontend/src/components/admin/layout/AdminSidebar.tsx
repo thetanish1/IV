@@ -9,6 +9,7 @@ export interface NavGroup {
     label: string;
     icon: React.ReactNode;
     count?: number;
+    maxCount?: number;
     badge?: string;
   }[];
 }
@@ -97,6 +98,11 @@ export default function AdminSidebar({
                   }}
                   title={sidebarCollapsed && !mobileMenuOpen ? item.label : undefined}
                   aria-current={isActive ? "page" : undefined}
+                  aria-label={
+                    item.count !== undefined && item.count > 0
+                      ? `${item.label} (${item.count} pending)`
+                      : item.label
+                  }
                   className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                     isActive
                       ? "bg-blue-50 text-blue-700 font-bold border-l-2 border-blue-600 dark:bg-brand-600/15 dark:text-white dark:border-brand-500 shadow-sm"
@@ -127,13 +133,16 @@ export default function AdminSidebar({
                       )}
                       {item.count !== undefined && item.count > 0 && (
                         <span
+                          aria-label={`${item.count} pending ${item.label.toLowerCase()}`}
                           className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
                             isActive
                               ? "bg-blue-600 text-white dark:bg-brand-500"
                               : "bg-blue-50 text-blue-700 border border-blue-200 dark:bg-brand-500/20 dark:text-brand-300 dark:border-brand-500/30"
                           }`}
                         >
-                          {item.count}
+                          {item.maxCount && item.count > item.maxCount
+                            ? `${item.maxCount}+`
+                            : item.count}
                         </span>
                       )}
                     </div>

@@ -1,4 +1,6 @@
-from typing import Callable, Optional, List, Set
+import time
+from typing import Callable, Optional, List, Set, Dict, Tuple
+from types import SimpleNamespace
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -150,16 +152,48 @@ def normalize_permissions(raw_permissions: Optional[List[str]], role: Optional[s
         
     return sorted(list(result))
 
+_ADMIN_CACHE: Dict[str, Tuple[float, SimpleNamespace]] = {}
+_ADMIN_CACHE_TTL_SEC = 120.0
+
+
+def invalidate_admin_cache(email: Optional[str] = None) -> None:
+    if email:
+        _ADMIN_CACHE.pop(email.strip().lower(), None)
+    else:
+        _ADMIN_CACHE.clear()
+
+
 def get_current_admin(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Admin:
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         raise UnauthorizedException("Invalid or expired token")
     
     sub_clean = str(payload["sub"]).strip().lower()
+
+    # Bypass cache for SQLite test runs so drop_all/create_all fixtures stay isolated
+    bind_url = str(getattr(getattr(db, "bind", None), "url", ""))
+    use_cache = not bind_url.startswith("sqlite")
+    if use_cache:
+        cached = _ADMIN_CACHE.get(sub_clean)
+        if cached and (time.monotonic() - cached[0]) < _ADMIN_CACHE_TTL_SEC:
+            return cached[1]  # type: ignore[return-value]
+
     admin = db.query(Admin).filter(func.lower(Admin.email) == sub_clean, Admin.is_active == True).first()
     
     if not admin:
         raise UnauthorizedException("Admin user not found or account is deactivated")
+
+    if use_cache:
+        snapshot = SimpleNamespace(
+            id=admin.id,
+            email=admin.email,
+            full_name=admin.full_name,
+            is_active=admin.is_active,
+            role=getattr(admin, "role", "super_admin"),
+            permissions=list(getattr(admin, "permissions", []) or []),
+        )
+        _ADMIN_CACHE[sub_clean] = (time.monotonic(), snapshot)
+
     return admin
 
 def require_super_admin(current_admin: Admin = Depends(get_current_admin)) -> Admin:

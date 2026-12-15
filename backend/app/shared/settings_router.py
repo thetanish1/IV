@@ -1,4 +1,5 @@
-from typing import Dict, Any
+import time
+from typing import Dict, Any, Optional, Tuple
 from fastapi import APIRouter, Depends, Body, Response
 from sqlalchemy.orm import Session
 from app.shared.database import get_db
@@ -14,12 +15,27 @@ DEFAULT_SETTINGS = {
     "show_sessions": "true",
 }
 
+_SETTINGS_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
+_SETTINGS_CACHE_TTL = 120.0
+
+
+def invalidate_settings_cache() -> None:
+    global _SETTINGS_CACHE
+    _SETTINGS_CACHE = None
+
+
 @router.get("")
 def get_site_settings(response: Response, db: Session = Depends(get_db)):
     """Public/Admin endpoint to fetch platform feature switch flags."""
+    global _SETTINGS_CACHE
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
+
+    bind_url = str(getattr(getattr(db, "bind", None), "url", ""))
+    use_cache = not bind_url.startswith("sqlite")
+    if use_cache and _SETTINGS_CACHE and (time.monotonic() - _SETTINGS_CACHE[0]) < _SETTINGS_CACHE_TTL:
+        return _SETTINGS_CACHE[1]
 
     settings_dict = dict(DEFAULT_SETTINGS)
     try:
@@ -33,7 +49,7 @@ def get_site_settings(response: Response, db: Session = Depends(get_db)):
     show_careers_val = str(settings_dict.get("show_careers", "false")).lower() == "true"
     show_sessions_val = str(settings_dict.get("show_sessions", "true")).lower() == "true"
 
-    return {
+    payload = {
         "show_courses": show_courses_val,
         "show_careers": show_careers_val,
         "show_sessions": show_sessions_val,
@@ -41,6 +57,9 @@ def get_site_settings(response: Response, db: Session = Depends(get_db)):
         "careers_enabled": show_careers_val,
         "sessions_enabled": show_sessions_val,
     }
+    if use_cache:
+        _SETTINGS_CACHE = (time.monotonic(), payload)
+    return payload
 
 
 @router.patch("")
@@ -84,4 +103,5 @@ def update_site_settings(
                 db.add(SiteSetting(key="show_sessions", value=str_val))
 
     db.commit()
+    invalidate_settings_cache()
     return get_site_settings(response, db)
