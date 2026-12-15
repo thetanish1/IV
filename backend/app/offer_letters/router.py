@@ -20,6 +20,7 @@ from app.offer_letters.schemas import (
     OfferLetterRequestResponse,
     OfferLetterStatusUpdate,
 )
+from app.offer_letters.service import update_status_and_notify
 from app.auth.models import Admin
 
 logger = logging.getLogger(__name__)
@@ -277,27 +278,15 @@ def admin_update_offer_letter_status(
     current_admin: Admin = Depends(require_permission("applications")),
 ):
     """Admin endpoint to verify, mark issued, or request corrections on an Offer Letter submission."""
-    record = db.query(OfferLetterRequest).filter(OfferLetterRequest.id == req_id).first()
-    if not record:
-        raise HTTPException(status_code=404, detail="Offer letter submission not found")
-
-    next_status = payload.status.strip().lower()
-    if next_status not in VALID_STATUSES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid status '{payload.status}'. Must be one of: {', '.join(sorted(VALID_STATUSES))}",
-        )
-
-    record.status = next_status
-    if payload.offer_letter_number is not None:
-        record.offer_letter_number = payload.offer_letter_number.strip() or None
-    if payload.admin_notes is not None:
-        record.admin_notes = payload.admin_notes.strip() or None
-    record.updated_at = datetime.utcnow()
-
-    db.commit()
-    db.refresh(record)
-    return record
+    record, email_warning = update_status_and_notify(
+        db=db,
+        req_id=req_id,
+        raw_status=payload.status,
+        admin_notes=payload.admin_notes,
+    )
+    response_obj = OfferLetterRequestResponse.model_validate(record)
+    response_obj.email_warning = email_warning
+    return response_obj
 
 
 @router.delete("/admin/offer-letters/{req_id}")

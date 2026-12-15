@@ -35,12 +35,15 @@ from app.best_interns.router import router as best_interns_router
 from app.shared.contact_models import ContactQuery
 from app.shared.contact_router import router as contact_router
 from app.shared.settings_router import router as settings_router
-from app.offer_letters.models import OfferLetterRequest
+from app.offer_letters.models import OfferLetterRequest, OfferLetterSequence
+from app.offer_letters.migrations import run_offer_letter_migrations
 from app.offer_letters.router import router as offer_letters_router
+from app.offer_letters.generator_router import router as offer_letter_generator_router
 from fastapi.staticfiles import StaticFiles
 import os
 
 Base.metadata.create_all(bind=engine)
+run_offer_letter_migrations(engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -324,6 +327,7 @@ for r in [
     contact_router,
     settings_router,
     offer_letters_router,
+    offer_letter_generator_router,
 ]:
     app.include_router(r, prefix="/api")
     app.include_router(r)
