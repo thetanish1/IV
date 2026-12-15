@@ -18,6 +18,7 @@ import {
   Download,
   Send,
   AlertTriangle,
+  Plus,
 } from "lucide-react";
 import { OfferLetterRequestItem, PaginatedResult } from "@/types";
 import { apiRequest, getImageUrl } from "@/lib/api-client";
@@ -25,6 +26,7 @@ import { FadeIn } from "@/components/animations/FadeIn";
 import Pagination from "../common/Pagination";
 import AdminSearchBar from "../common/AdminSearchBar";
 import OfferLetterPreviewModal from "./OfferLetterPreviewModal";
+import IssueOfferLetterModal from "./IssueOfferLetterModal";
 
 interface OfferLettersTabProps {
   onPreviewResume: (url: string, name: string) => void;
@@ -78,6 +80,7 @@ export default function OfferLettersTab({
 
   const [selected, setSelected] = useState<OfferLetterRequestItem | null>(null);
   const [previewPdfRecord, setPreviewPdfRecord] = useState<OfferLetterRequestItem | null>(null);
+  const [issueModalOpen, setIssueModalOpen] = useState(false);
   const [editStatus, setEditStatus] = useState("pending");
   const [editOfferNumber, setEditOfferNumber] = useState("");
   const [editNotes, setEditNotes] = useState("");
@@ -283,6 +286,13 @@ export default function OfferLettersTab({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIssueModalOpen(true)}
+              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Issue Offer Letter
+            </button>
             <AdminSearchBar
               placeholder="Search name, UID, college..."
               value={search}
@@ -785,6 +795,20 @@ export default function OfferLettersTab({
           onClose={() => setPreviewPdfRecord(null)}
           onResendEmail={handleResendEmail}
           resendingId={resendingId}
+        />
+
+        <IssueOfferLetterModal
+          isOpen={issueModalOpen}
+          onClose={() => setIssueModalOpen(false)}
+          onIssued={(created) => {
+            setData((prev) => ({
+              ...prev,
+              total: prev.total + 1,
+              items: [created, ...prev.items],
+            }));
+            setPreviewPdfRecord(created);
+            onStatusUpdated?.();
+          }}
         />
       </div>
     </FadeIn>

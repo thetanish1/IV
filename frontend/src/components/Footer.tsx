@@ -164,7 +164,6 @@ export default function Footer() {
                 <li><Link href="/courses" className="hover:text-white transition text-brand-400 hover:text-brand-300">Course Catalog</Link></li>
               )}
               <li><Link href="/apply" className="hover:text-white transition">Internship Application</Link></li>
-              <li><Link href="/offer-letter" className="hover:text-white transition text-brand-300 font-medium">Offer Letter Info Form</Link></li>
               {settings.show_sessions && (
                 <li><Link href="/sessions" className="hover:text-white transition text-brand-400 font-medium">Book Session</Link></li>
               )}

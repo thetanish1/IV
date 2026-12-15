@@ -1,0 +1,20 @@
+[
+  { "id": "christmas-2026", "name": "Christmas", "date": "2026-12-25", "theme": "winter", "wish": "Merry Christmas! Wishing you joy, peace and a bright new beginning for your career.", "approx": false },
+  { "id": "new-year-2027", "name": "New Year", "date": "2027-01-01", "theme": "gold", "headline": "Happy New Year 2027!", "wish": "New year, new goals. May 2027 bring you the internship and career you deserve.", "approx": false },
+  { "id": "makar-sankranti-2027", "name": "Makar Sankranti", "date": "2027-01-14", "theme": "saffron", "wish": "Wishing you a Sankranti that lifts your career as high as a kite. Til-gul ghya, god god bola!", "approx": false },
+  { "id": "republic-day-2027", "name": "Republic Day", "date": "2027-01-26", "theme": "tricolor", "headline": "Happy Republic Day!", "wish": "Proud to be Indian. Build skills, build the nation. Jai Hind!", "approx": false },
+  { "id": "vasant-panchami-2027", "name": "Vasant Panchami", "date": "2027-02-11", "theme": "yellow", "wish": "May Goddess Saraswati bless you with knowledge and success.", "approx": true },
+  { "id": "womens-day-2027", "name": "Women's Day", "date": "2027-03-08", "theme": "purple", "headline": "Happy Women's Day!", "wish": "Celebrating every woman building her career. Your skills, your future.", "approx": false },
+  { "id": "maha-shivratri-2027", "name": "Maha Shivratri", "date": "2027-03-06", "theme": "indigo", "wish": "Om Namah Shivaya. May you find strength and focus on your career path.", "approx": true },
+  { "id": "eid-al-fitr-2027", "name": "Eid", "date": "2027-03-10", "theme": "green", "headline": "Eid Mubarak!", "wish": "Wishing you peace, happiness and success on Eid.", "approx": true },
+  { "id": "holi-2027", "name": "Holi", "date": "2027-03-22", "theme": "colors", "wish": "May your life be as colorful as Holi. Bura na mano, Holi hai!", "approx": true },
+  { "id": "gudi-padwa-2027", "name": "Gudi Padwa", "date": "2027-04-07", "theme": "saffron", "wish": "Wishing you a prosperous Marathi New Year. Nutan varshachya hardik shubhechha!", "approx": true },
+  { "id": "ambedkar-jayanti-2027", "name": "Ambedkar Jayanti", "date": "2027-04-14", "theme": "blue", "headline": "Ambedkar Jayanti", "wish": "Education is the most powerful tool. Learn, grow and lead. Jai Bhim.", "approx": false },
+  { "id": "ram-navami-2027", "name": "Ram Navami", "date": "2027-04-15", "theme": "saffron", "wish": "Wishing you strength, courage and success. Happy Ram Navami!", "approx": true },
+  { "id": "maharashtra-day-2027", "name": "Maharashtra Day", "date": "2027-05-01", "theme": "saffron", "headline": "Happy Maharashtra Day!", "wish": "Proud of Maharashtra's talent. Maharashtra Din chya hardik shubhechha!", "approx": false },
+  { "id": "independence-day-2027", "name": "Independence Day", "date": "2027-08-15", "theme": "tricolor", "headline": "Happy Independence Day!", "wish": "Free to dream, free to build. Wishing every young Indian a bright future. Jai Hind!", "approx": false },
+  { "id": "teachers-day-2027", "name": "Teachers' Day", "date": "2027-09-05", "theme": "blue", "headline": "Happy Teachers' Day!", "wish": "Thank you to every teacher and mentor who shaped our careers.", "approx": false },
+  { "id": "engineers-day-2027", "name": "Engineers' Day", "date": "2027-09-15", "theme": "blue", "headline": "Happy Engineers' Day!", "wish": "Celebrating the builders and problem solvers of tomorrow.", "approx": false },
+  { "id": "dussehra-2027", "name": "Dussehra", "date": "2027-10-19", "theme": "saffron", "wish": "May good always win over evil. Wishing you success in every step of your career.", "approx": true },
+  { "id": "diwali-2027", "name": "Diwali", "date": "2027-10-29", "theme": "diwali", "wish": "May the festival of lights fill your life with happiness, prosperity and great opportunities.", "approx": true }
+]

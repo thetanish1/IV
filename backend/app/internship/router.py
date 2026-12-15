@@ -208,7 +208,12 @@ def get_resume_file(filename: str):
 
 @router.post("/applications", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/internships/apply", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
-def submit_internship_application(app_in: ApplicationCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def submit_internship_application(
+    app_in: ApplicationCreate,
+    background_tasks: BackgroundTasks,
+    sync_only: bool = False,
+    db: Session = Depends(get_db),
+):
     """
     Submit internship application.
     All applications enter 'pending' status for initial admin review.
@@ -233,7 +238,7 @@ def submit_internship_application(app_in: ApplicationCreate, background_tasks: B
 
     # Send confirmation receipt email tailored to duration (1 Month, 2 Months, 3 Months)
     recipient_email = application.email or application.google_email
-    if recipient_email:
+    if recipient_email and not sync_only:
         background_tasks.add_task(
             send_internship_application_email,
             recipient_email,
