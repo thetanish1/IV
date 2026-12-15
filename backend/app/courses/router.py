@@ -1,7 +1,9 @@
 from typing import Optional, Any, Union
-from fastapi import APIRouter, Depends, status, BackgroundTasks
+from fastapi import APIRouter, Depends, status, BackgroundTasks, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
+from app.core.cache import response_cache
 from app.shared.database import get_db
 from app.shared.exceptions import NotFoundException, BadRequestException
 from app.shared.dependencies import get_current_admin
@@ -22,16 +24,41 @@ class FreeEnrollmentRequest(BaseModel):
 
 @router.get("", response_model=list[CourseResponse])
 def get_courses(
+    request: Request,
+    response: Response,
     search: Optional[str] = None,
     level: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
+    cache_key = f"courses:list:{(search or '').strip().lower()}:{(level or 'all').strip().lower()}"
+    cached_data, etag = response_cache.get(cache_key)
+    if cached_data is not None and etag:
+        if request.headers.get("If-None-Match") == etag:
+            return Response(
+                status_code=304,
+                headers={
+                    "ETag": etag,
+                    "Cache-Control": "public, max-age=30, stale-while-revalidate=60",
+                    "X-Cache": "HIT",
+                },
+            )
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+        response.headers["X-Cache"] = "HIT"
+        return cached_data
+
     query = db.query(Course).filter(Course.is_published == True)
     if search:
         query = query.filter(Course.title.ilike(f"%{search}%") | Course.description.ilike(f"%{search}%"))
     if level and level != "all":
         query = query.filter(Course.level == level)
-    return query.all()
+    items = query.all()
+    serialized = [CourseResponse.model_validate(c).model_dump(mode="json") for c in items]
+    new_etag = response_cache.set(cache_key, serialized, ttl_seconds=30)
+    response.headers["ETag"] = new_etag
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
+    response.headers["X-Cache"] = "MISS"
+    return serialized
 
 @router.post("/enroll", status_code=status.HTTP_201_CREATED)
 @router.post("/enroll/", status_code=status.HTTP_201_CREATED)
@@ -246,6 +273,7 @@ def create_course(
     db.add(course)
     db.commit()
     db.refresh(course)
+    response_cache.delete_prefix("courses:")
     return course
 
 

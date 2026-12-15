@@ -39,6 +39,32 @@ class Settings(BaseSettings):
     FRONTEND_BASE_URL: str = "http://localhost:3000"
     OFFER_LETTER_SIGNATORY_NAME: str = "Authorized Signatory"
     OFFER_LETTER_SIGNATORY_TITLE: str = "Director, Human Resources & Internships"
+
+    # Security, Rate Limiting & Brute-Force Protection
+    SECURITY_HEADERS_ENABLED: bool = True
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_AUTH_PER_MIN: int = 120
+    RATE_LIMIT_WRITE_PER_MIN: int = 180
+    RATE_LIMIT_GLOBAL_PER_MIN: int = 1000
+    AUTH_LOCKOUT_THRESHOLD: int = 8
+    AUTH_LOCKOUT_SECONDS: int = 300
+    MAX_REQUEST_BODY_BYTES: int = 16 * 1024 * 1024
+    TRUSTED_PROXY_HEADERS: bool = True
+
+    # Network, Connection Pool & High-Scalability Caching
+    DB_POOL_SIZE: int = 15
+    DB_MAX_OVERFLOW: int = 30
+    DB_POOL_TIMEOUT: int = 15
+    DB_POOL_RECYCLE: int = 180
+    DB_STATEMENT_TIMEOUT_MS: int = 15000
+    RESPONSE_CACHE_ENABLED: bool = True
+    RESPONSE_CACHE_TTL_SECONDS: int = 30
+    RESPONSE_CACHE_MAX_ITEMS: int = 512
+    GZIP_MIN_BYTES: int = 500
+
+    # Background Automation Scheduler
+    AUTOMATION_ENABLED: bool = True
+    AUTOMATION_TICK_SECONDS: int = 60
     # Cloudinary Object Storage Settings (for Resumes & Assets)
     CLOUDINARY_CLOUD_NAME: str = ""
     CLOUDINARY_API_KEY: str = ""

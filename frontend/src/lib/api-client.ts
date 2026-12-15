@@ -1,4 +1,5 @@
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api").replace(/\/$/, "");
+const inflightGetRequests = new Map<string, Promise<any>>();
 
 export async function apiRequest<T>(
   endpoint: string,
@@ -33,65 +34,96 @@ export async function apiRequest<T>(
 
   const url = `${API_BASE_URL}${cleanEndpoint}`;
   const requestCache: RequestCache = options.cache || (isMutation || isAuthRequired ? "no-store" : "default");
+  const isDedupableGet =
+    (!options.method || options.method.toUpperCase() === "GET") &&
+    !options.signal &&
+    !options.body;
+  const dedupKey = isDedupableGet ? `${url}::${token ? "auth" : "anon"}` : "";
 
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const executeFetch = async (): Promise<T> => {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-    try {
-      const response = await fetch(url, {
-        cache: requestCache,
-        ...options,
-        headers,
-        signal: options.signal || controller.signal,
-      });
+      try {
+        const response = await fetch(url, {
+          cache: requestCache,
+          ...options,
+          headers,
+          signal: options.signal || controller.signal,
+        });
 
-      if (!response.ok) {
-        let errorMessage = "An unexpected error occurred";
-        try {
-          const errorData = await response.json();
-          errorMessage = errorData.detail || errorMessage;
-        } catch {
-          errorMessage = response.statusText || `Request failed with status ${response.status}`;
+        if (!response.ok) {
+          let errorMessage = "An unexpected error occurred";
+          try {
+            const errorData = await response.json();
+            errorMessage = errorData.detail || errorMessage;
+          } catch {
+            errorMessage = response.statusText || `Request failed with status ${response.status}`;
+          }
+
+          // Retry 429 rate limits (honoring Retry-After) and 502/503/504 transient errors with jittered backoff
+          const isRetryableStatus =
+            response.status === 429 ||
+            response.status === 502 ||
+            response.status === 503 ||
+            response.status === 504;
+          if (isRetryableStatus && attempt < maxRetries) {
+            const retryAfterSec = Number(response.headers.get("Retry-After") || "0");
+            const baseWait = retryAfterSec > 0 ? retryAfterSec * 1000 : 800 * Math.pow(2, attempt);
+            const jitter = Math.floor(Math.random() * 250);
+            await new Promise((r) => setTimeout(r, Math.min(baseWait + jitter, 10000)));
+            continue;
+          }
+
+          throw new Error(errorMessage);
         }
 
-        // Retry 502/503/504 cold-start errors if attempts remain
-        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxRetries) {
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
-          continue;
+        return response.json();
+      } catch (err: unknown) {
+        if (attempt < maxRetries && err instanceof Error) {
+          const isNetworkErr =
+            err.name === "AbortError" ||
+            err.message.includes("Failed to fetch") ||
+            err.message.includes("NetworkError") ||
+            err.message.includes("timeout") ||
+            err.message.includes("Load failed");
+
+          if (isNetworkErr) {
+            const jitter = Math.floor(Math.random() * 250);
+            await new Promise((r) => setTimeout(r, 900 * (attempt + 1) + jitter));
+            continue;
+          }
         }
 
-        throw new Error(errorMessage);
+        if (err instanceof Error) {
+          if (err.name === "AbortError" || err.message.toLowerCase().includes("abort") || err.message.toLowerCase().includes("timeout")) {
+            throw new Error("Request timed out or connection was interrupted. Please try again.");
+          }
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
       }
-
-      return response.json();
-    } catch (err: unknown) {
-      if (attempt < maxRetries && err instanceof Error) {
-        const isNetworkErr =
-          err.name === "AbortError" ||
-          err.message.includes("Failed to fetch") ||
-          err.message.includes("NetworkError") ||
-          err.message.includes("timeout") ||
-          err.message.includes("Load failed");
-
-        if (isNetworkErr) {
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
-          continue;
-        }
-      }
-
-      if (err instanceof Error) {
-        if (err.name === "AbortError" || err.message.toLowerCase().includes("abort") || err.message.toLowerCase().includes("timeout")) {
-          throw new Error("Request timed out or connection was interrupted. Please try again.");
-        }
-      }
-      throw err;
-    } finally {
-      clearTimeout(timeoutId);
     }
+
+    throw new Error("Unable to connect to the server after multiple attempts.");
+  };
+
+  if (!isDedupableGet) {
+    return executeFetch();
   }
 
-  throw new Error("Unable to connect to the server after multiple attempts.");
+  const existing = inflightGetRequests.get(dedupKey);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const promise = executeFetch().finally(() => {
+    inflightGetRequests.delete(dedupKey);
+  });
+  inflightGetRequests.set(dedupKey, promise);
+  return promise;
 }
 
 export function getExportUrl(type: 'applications' | 'payments', params?: Record<string, string>): string {

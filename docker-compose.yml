@@ -23,30 +23,42 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: internvision_backend
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://postgres:postgrespassword@postgres:5432/internvision_db
       CASHFREE_APP_ID: TEST_CF_APP_ID_DEMO
       CASHFREE_SECRET_KEY: TEST_CF_SECRET_KEY_DEMO
       CASHFREE_ENVIRONMENT: sandbox
+      WEB_CONCURRENCY: 2
+      AUTOMATION_ENABLED: "True"
+      RATE_LIMIT_ENABLED: "True"
+      SECURITY_HEADERS_ENABLED: "True"
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3)\""]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     command: >
-      sh -c "python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      sh -c "python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-2} --limit-concurrency 256 --timeout-keep-alive 30"
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: internvision_frontend
+    restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   pgdata:

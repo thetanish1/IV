@@ -1,7 +1,7 @@
 import socket
 import time
 from urllib.parse import urlparse
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 from app.core.config import settings
 
@@ -40,7 +40,7 @@ def _fastest_ipv4_hostaddr(hostname: str, port: int) -> str | None:
 
 connect_args = {}
 if db_url.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
+    connect_args = {"check_same_thread": False, "timeout": 15}
 else:
     connect_args = {
         "connect_timeout": 8,
@@ -63,10 +63,10 @@ engine_kwargs = {
 }
 if not db_url.startswith("sqlite"):
     engine_kwargs.update({
-        "pool_size": 10,
-        "max_overflow": 20,
-        "pool_timeout": 15,
-        "pool_recycle": 180,
+        "pool_size": int(getattr(settings, "DB_POOL_SIZE", 15)),
+        "max_overflow": int(getattr(settings, "DB_MAX_OVERFLOW", 30)),
+        "pool_timeout": int(getattr(settings, "DB_POOL_TIMEOUT", 15)),
+        "pool_recycle": int(getattr(settings, "DB_POOL_RECYCLE", 180)),
     })
 
 engine = create_engine(
@@ -75,8 +75,53 @@ engine = create_engine(
     **engine_kwargs
 )
 
+
+@event.listens_for(engine, "connect")
+def _configure_db_connection(dbapi_connection, _connection_record):
+    """Apply high-concurrency connection tuning per backend dialect."""
+    if db_url.startswith("sqlite"):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=15000;")
+            cursor.execute("PRAGMA temp_store=MEMORY;")
+            cursor.execute("PRAGMA cache_size=-32000;")
+            cursor.execute("PRAGMA foreign_keys=ON;")
+        finally:
+            cursor.close()
+    else:
+        stmt_timeout_ms = int(getattr(settings, "DB_STATEMENT_TIMEOUT_MS", 15000))
+        if stmt_timeout_ms > 0:
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute(f"SET statement_timeout = {stmt_timeout_ms};")
+            except Exception:
+                pass
+            finally:
+                cursor.close()
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+
+def get_pool_metrics() -> dict:
+    """Return live SQLAlchemy pool utilization metrics without leaking DSN credentials."""
+    pool = engine.pool
+    metrics = {
+        "dialect": engine.dialect.name,
+        "pool_class": type(pool).__name__,
+    }
+    for attr in ("size", "checkedin", "checkedout", "overflow"):
+        fn = getattr(pool, attr, None)
+        if callable(fn):
+            try:
+                metrics[attr] = int(fn())
+            except Exception:
+                pass
+    return metrics
+
 
 def get_db():
     db = SessionLocal()

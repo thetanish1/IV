@@ -1,15 +1,21 @@
 import logging
+import re
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 from app.core.config import settings
+from app.core.automation import automation_scheduler
+from app.core.cache import response_cache
 from app.core.middleware import LoggingAndRequestIDMiddleware
+from app.core.security_middleware import SecurityHeadersAndRateLimitMiddleware
+from app.core.system_router import router as system_router
 from app.auth.models import Admin
 from app.auth.user_models import SiteUser  # ensures site_users table is created
 
@@ -224,10 +230,15 @@ async def lifespan(app: FastAPI):
             db.rollback()
 
         db.commit()
+        response_cache.delete_prefix("courses:")
     finally:
         db.close()
 
-    yield
+    automation_scheduler.start()
+    try:
+        yield
+    finally:
+        await automation_scheduler.stop()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -239,11 +250,14 @@ app = FastAPI(
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
-# Add custom Request Logging & ID Middleware first (inner)
+# Innermost -> Outermost middleware execution stack:
+# LoggingAndRequestID -> SecurityHeadersAndRateLimit -> GZip -> CORSMiddleware (outermost)
 app.add_middleware(LoggingAndRequestIDMiddleware)
+app.add_middleware(SecurityHeadersAndRateLimitMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=int(getattr(settings, "GZIP_MIN_BYTES", 500)))
 
-# Add CORS Middleware last so it wraps all requests & error responses (outer)
-origins = [
+origins = list(dict.fromkeys([
+    *(settings.CORS_ORIGINS if isinstance(settings.CORS_ORIGINS, list) else []),
     "https://internvisiontech.me",
     "https://www.internvisiontech.me",
     "https://apply.internvisiontech.me",
@@ -254,16 +268,39 @@ origins = [
     "http://localhost:3001",
     "http://127.0.0.1:3000",
     "http://127.0.0.1:3001",
-]
+]))
+
+TRUSTED_ORIGIN_REGEX = (
+    r"^https://([a-z0-9-]+\.)?internvisiontech\.me$"
+    r"|^https://([a-z0-9-]+\.)?internvision\.tech$"
+    r"|^https://iv[a-z0-9-]*\.vercel\.app$"
+    r"|^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+)
+_TRUSTED_ORIGIN_PATTERN = re.compile(TRUSTED_ORIGIN_REGEX)
+
+
+def _cors_headers_for_request(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin")
+    if origin and (origin in origins or _TRUSTED_ORIGIN_PATTERN.match(origin)):
+        allowed_origin = origin
+    else:
+        allowed_origin = origins[0] if origins else "https://internvision.tech"
+    return {
+        "Access-Control-Allow-Origin": allowed_origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "*",
+    }
+
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"^https?://.*",
+    allow_origin_regex=TRUSTED_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["*"],
+    expose_headers=["X-Request-ID", "X-Response-Time-Ms", "X-RateLimit-Limit", "X-RateLimit-Remaining", "Retry-After", "X-Cache", "ETag"],
 )
 
 from fastapi.exceptions import HTTPException as FastAPIHTTPException
@@ -271,13 +308,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-    origin = request.headers.get("origin") or "https://iv-theta.vercel.app"
-    headers = {
-        "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "*",
-    }
+    headers = _cors_headers_for_request(request)
     if exc.headers:
         headers.update(exc.headers)
     return JSONResponse(
@@ -288,14 +319,8 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    """Ensure CORS headers are attached even if an unhandled internal exception occurs."""
-    origin = request.headers.get("origin") or "https://iv-theta.vercel.app"
-    headers = {
-        "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "*",
-    }
+    """Ensure CORS headers are attached while masking internal stack info in production."""
+    headers = _cors_headers_for_request(request)
     if isinstance(exc, (FastAPIHTTPException, StarletteHTTPException)):
         if exc.headers:
             headers.update(exc.headers)
@@ -304,9 +329,15 @@ async def global_exception_handler(request: Request, exc: Exception):
             content={"detail": exc.detail},
             headers=headers
         )
+    logger.exception("Unhandled application error on %s", request.url.path)
+    detail_msg = (
+        "Internal Server Error"
+        if settings.ENVIRONMENT.lower() == "production"
+        else f"Internal Server Error: {str(exc)}"
+    )
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Internal Server Error: {str(exc)}"},
+        content={"detail": detail_msg},
         headers=headers
     )
 
@@ -328,6 +359,7 @@ for r in [
     settings_router,
     offer_letters_router,
     offer_letter_generator_router,
+    system_router,
 ]:
     app.include_router(r, prefix="/api")
     app.include_router(r)
