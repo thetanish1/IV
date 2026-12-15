@@ -21,6 +21,7 @@ import {
   FileBadge2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import type { CourseRegistrationItem, PaginatedResult } from "@/types";
 import { trackAdminAction } from "@/lib/admin-telemetry";
 import AuthGuard from "@/components/AuthGuard";
 import { getInitialTheme, applyTheme } from "@/lib/theme";
@@ -189,7 +190,7 @@ function AdminDashboardContent() {
   // Platform Data States
   const [stats, setStats] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
-  const [registrations, setRegistrations] = useState<any[]>([]);
+  const [registrations, setRegistrations] = useState<CourseRegistrationItem[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [settings, setSettings] = useState<{
     show_courses?: boolean;
@@ -367,8 +368,17 @@ function AdminDashboardContent() {
       }
       if (canAccess("enrollments")) {
         secondaryCalls.push(
-          apiRequest<any>("/admin/registrations", {}, 15000, 0)
-            .then((data) => { if (data) setRegistrations(data.items || data.registrations || data || []); })
+          apiRequest<PaginatedResult<CourseRegistrationItem> | CourseRegistrationItem[]>(
+            "/admin/registrations",
+            {},
+            15000,
+            0
+          )
+            .then((data) => {
+              if (!data) return;
+              const items = Array.isArray(data) ? data : data.items || [];
+              setRegistrations(items);
+            })
             .catch(() => {})
         );
       }

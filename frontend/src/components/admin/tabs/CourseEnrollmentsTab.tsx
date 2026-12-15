@@ -2,10 +2,15 @@
 
 import React, { useState, useMemo } from "react";
 import { Pagination, AdminSearchBar, StatusBadge } from "../common";
-import { BookOpen, CheckCircle, XCircle, Clock, Mail, ShieldCheck } from "lucide-react";
+import { BookOpen, CheckCircle, XCircle, Mail, Phone } from "lucide-react";
+import type { CourseRegistrationItem } from "@/types";
+import {
+  filterCourseEnrollments,
+  mapCourseRegistrationRow,
+} from "@/lib/course-enrollments";
 
 interface CourseEnrollmentsTabProps {
-  registrations: any[];
+  registrations: CourseRegistrationItem[];
   onStatusChange: (regId: string, status: "approved" | "rejected") => Promise<void>;
   onDeleteRegistration?: (regId: string | number) => Promise<void>;
   itemsPerPage?: number;
@@ -23,19 +28,7 @@ export const CourseEnrollmentsTab: React.FC<CourseEnrollmentsTabProps> = ({
   const [loadingActionId, setLoadingActionId] = useState<string | null>(null);
 
   const filteredRegistrations = useMemo(() => {
-    return registrations.filter((r) => {
-      const q = searchTerm.toLowerCase();
-      const matchSearch =
-        !q ||
-        r.user_name?.toLowerCase().includes(q) ||
-        r.user_email?.toLowerCase().includes(q) ||
-        r.course_name?.toLowerCase().includes(q) ||
-        r.transaction_id?.toLowerCase().includes(q);
-
-      const matchStatus = statusFilter === "ALL" || r.status?.toLowerCase() === statusFilter.toLowerCase();
-
-      return matchSearch && matchStatus;
-    });
+    return filterCourseEnrollments(registrations, searchTerm, statusFilter);
   }, [registrations, searchTerm, statusFilter]);
 
   const totalPages = Math.ceil(filteredRegistrations.length / itemsPerPage) || 1;
@@ -109,23 +102,31 @@ export const CourseEnrollmentsTab: React.FC<CourseEnrollmentsTabProps> = ({
                 </tr>
               ) : (
                 paginatedRegistrations.map((r) => {
-                  const isPending = !r.status || r.status.toLowerCase() === "pending";
-                  const isActionLoading = loadingActionId === r.id;
+                  const row = mapCourseRegistrationRow(r);
+                  const regIdStr = String(row.id);
+                  const isPending = row.status.toLowerCase() === "pending";
+                  const isActionLoading = loadingActionId === regIdStr;
 
                   return (
                     <tr
-                      key={r.id}
+                      key={row.id}
                       className="hover:bg-gray-50/80 dark:hover:bg-[#1F1F23]/60 transition-colors"
                     >
                       {/* Learner */}
                       <td className="py-4 px-6">
                         <div className="font-bold text-gray-900 dark:text-white">
-                          {r.user_name || "Anonymous Learner"}
+                          {row.studentName}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 font-mono">
                           <Mail className="w-3 h-3 text-gray-400" />
-                          {r.user_email}
+                          {row.studentEmail}
                         </div>
+                        {row.studentPhone && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mt-0.5 font-mono">
+                            <Phone className="w-3 h-3 text-gray-400" />
+                            {row.studentPhone}
+                          </div>
+                        )}
                       </td>
 
                       {/* Course */}
@@ -133,37 +134,46 @@ export const CourseEnrollmentsTab: React.FC<CourseEnrollmentsTabProps> = ({
                         <div className="flex items-center gap-2">
                           <BookOpen className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                           <span className="font-medium text-gray-800 dark:text-gray-200">
-                            {r.course_name || "Certification Program"}
+                            {row.courseTitle}
                           </span>
                         </div>
                       </td>
 
                       {/* Amount / TxID */}
                       <td className="py-4 px-6">
-                        <div className="font-bold text-emerald-700 dark:text-emerald-400">
-                          {r.amount ? `₹${r.amount}` : "Free / Trial"}
+                        <div
+                          className={`font-bold ${
+                            row.amount.isMissing
+                              ? "text-gray-400 dark:text-gray-500"
+                              : row.amount.isFree
+                              ? "text-blue-700 dark:text-blue-400"
+                              : "text-emerald-700 dark:text-emerald-400"
+                          }`}
+                        >
+                          {row.amount.label}
                         </div>
-                        {r.transaction_id && (
-                          <div className="text-xs text-gray-400 dark:text-gray-500 font-mono mt-0.5">
-                            Tx: {String(r.transaction_id).slice(0, 14)}...
-                          </div>
-                        )}
+                        <div
+                          className="text-xs text-gray-400 dark:text-gray-500 font-mono mt-0.5"
+                          title={row.transactionId || undefined}
+                        >
+                          Tx: {row.transactionDisplay}
+                        </div>
                       </td>
 
                       {/* Status */}
                       <td className="py-4 px-6">
-                        <StatusBadge status={r.status || "pending"} />
+                        <StatusBadge status={row.status} />
                       </td>
 
                       {/* Date */}
                       <td className="py-4 px-6 text-xs text-gray-500 dark:text-gray-400">
-                        {r.created_at
-                          ? new Date(r.created_at).toLocaleDateString(undefined, {
+                        {row.createdAt
+                          ? new Date(row.createdAt).toLocaleDateString(undefined, {
                               year: "numeric",
                               month: "short",
                               day: "numeric",
                             })
-                          : "N/A"}
+                          : "-"}
                       </td>
 
                       {/* Actions */}
@@ -172,14 +182,14 @@ export const CourseEnrollmentsTab: React.FC<CourseEnrollmentsTabProps> = ({
                           {isPending ? (
                             <>
                               <button
-                                onClick={() => handleAction(r.id, "approved")}
+                                onClick={() => handleAction(regIdStr, "approved")}
                                 disabled={isActionLoading}
                                 className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800/60 text-xs font-semibold flex items-center gap-1 transition-colors disabled:opacity-50 shadow-sm"
                               >
                                 <CheckCircle className="w-3.5 h-3.5" /> Approve
                               </button>
                               <button
-                                onClick={() => handleAction(r.id, "rejected")}
+                                onClick={() => handleAction(regIdStr, "rejected")}
                                 disabled={isActionLoading}
                                 className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-800/60 text-xs font-semibold flex items-center gap-1 transition-colors disabled:opacity-50 shadow-sm"
                               >
@@ -188,15 +198,15 @@ export const CourseEnrollmentsTab: React.FC<CourseEnrollmentsTabProps> = ({
                             </>
                           ) : (
                             <span className="text-xs text-gray-400 dark:text-gray-500 italic">
-                              Decided ({r.status})
+                              Decided ({row.status})
                             </span>
                           )}
 
                           {onDeleteRegistration && (
                             <button
                               onClick={() => {
-                                if (confirm(`Are you sure you want to delete registration record #${r.id}?`)) {
-                                  onDeleteRegistration(r.id);
+                                if (confirm(`Are you sure you want to delete registration record #${row.id}?`)) {
+                                  onDeleteRegistration(row.id);
                                 }
                               }}
                               className="p-1.5 rounded-lg bg-gray-100 hover:bg-red-50 hover:text-red-600 text-gray-400 dark:bg-[#222226] dark:hover:bg-rose-500/20 dark:text-gray-400 dark:hover:text-rose-400 transition-colors shadow-sm"

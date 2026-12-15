@@ -171,6 +171,28 @@ def get_site_users(
 
 # ─── 3. Course Registrations / Scholarships ──────────────────────────────────
 
+def _resolve_registration_payment_fields(payment: Payment | None) -> tuple[float | int | None, Optional[str]]:
+    """Extract normalized amount and gateway transaction ID from a linked Payment row."""
+    if not payment:
+        return None, None
+
+    amount: float | int | None = None
+    raw_amt = payment.amount if (payment.amount is not None and payment.amount > 0) else payment.amount_inr
+    if raw_amt is not None:
+        num_amt = float(raw_amt)
+        amount = int(num_amt) if num_amt.is_integer() else num_amt
+
+    tx_candidates = (
+        payment.payment_id,
+        payment.cf_payment_id,
+        payment.razorpay_payment_id,
+        payment.order_id,
+        payment.cf_order_id,
+    )
+    transaction_id = next((str(c).strip() for c in tx_candidates if c and str(c).strip()), None)
+    return amount, transaction_id
+
+
 @router.get("/registrations")
 def get_registrations(
     page: int = Query(1, ge=1),
@@ -180,7 +202,7 @@ def get_registrations(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("enrollments"))
 ):
-    """Admin endpoint to view Bootcamp course registration requests with batched course queries."""
+    """Admin endpoint to view Bootcamp course registration requests with batched course and payment lookups."""
     query = db.query(CourseRegistration)
     if q:
         query = query.filter(
@@ -198,13 +220,40 @@ def get_registrations(
                  .all()
 
     course_ids = list({reg.course_id for reg in items if reg.course_id})
-    course_map = {}
+    course_map: dict[int, Course] = {}
     if course_ids:
         courses = db.query(Course).filter(Course.id.in_(course_ids)).all()
-        course_map = {c.id: c.title for c in courses}
+        course_map = {c.id: c for c in courses}
+
+    reg_ids = [reg.id for reg in items]
+    payment_map: dict[int, Payment] = {}
+    if reg_ids:
+        payments = (
+            db.query(Payment)
+            .filter(Payment.registration_id.in_(reg_ids))
+            .order_by(Payment.created_at.desc(), Payment.id.desc())
+            .all()
+        )
+        settled_statuses = {"captured", "success", "completed", "paid"}
+        for pay in payments:
+            if pay.registration_id is None:
+                continue
+            existing = payment_map.get(pay.registration_id)
+            if existing is None:
+                payment_map[pay.registration_id] = pay
+            else:
+                existing_settled = (existing.status or "").strip().lower() in settled_statuses
+                current_settled = (pay.status or "").strip().lower() in settled_statuses
+                if not existing_settled and current_settled:
+                    payment_map[pay.registration_id] = pay
 
     items_with_course = []
     for reg in items:
+        course_obj = course_map.get(reg.course_id)
+        course_price_inr = course_obj.price_inr if course_obj else None
+        is_free = bool(course_price_inr == 0) if course_price_inr is not None else False
+        amount, transaction_id = _resolve_registration_payment_fields(payment_map.get(reg.id))
+
         items_with_course.append({
             "id": reg.id,
             "course_id": reg.course_id,
@@ -213,7 +262,12 @@ def get_registrations(
             "student_phone": reg.student_phone,
             "status": reg.status,
             "created_at": reg.created_at.isoformat() if reg.created_at else None,
-            "course_title": course_map.get(reg.course_id, f"Course #{reg.course_id}"),
+            "course_title": course_obj.title if course_obj else f"Course #{reg.course_id}",
+            "course_slug": course_obj.slug if course_obj else None,
+            "course_price_inr": course_price_inr,
+            "is_free": is_free,
+            "amount": amount,
+            "transaction_id": transaction_id,
         })
 
     return {
