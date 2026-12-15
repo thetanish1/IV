@@ -114,13 +114,17 @@ export interface PaymentItem {
 export interface CourseRegistrationItem {
   id: number;
   course_id: number;
-  course_title?: string;
-  course_slug?: string;
-  student_name: string;
-  student_email: string;
-  student_phone: string;
+  course_title?: string | null;
+  course_slug?: string | null;
+  course_price_inr?: number | null;
+  is_free?: boolean;
+  student_name?: string | null;
+  student_email?: string | null;
+  student_phone?: string | null;
+  amount?: number | null;
+  transaction_id?: string | null;
   status: string;
-  created_at: string;
+  created_at?: string | null;
 }
 
 export interface CertificateItem {
