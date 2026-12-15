@@ -30,10 +30,12 @@ import {
   ShieldCheck,
   Briefcase,
   FileText,
+  Download,
 } from "lucide-react";
 import { apiRequest, getImageUrl } from "@/lib/api-client";
 import { FadeIn } from "@/components/animations/FadeIn";
-import { OfferLetterRequestItem } from "@/types";
+import UserAuthModal from "@/components/UserAuthModal";
+import { OfferLetterRequestItem, UserAuthData } from "@/types";
 
 const DOMAIN_OPTIONS = [
   "Full Stack Web Development",
@@ -125,11 +127,15 @@ export default function OfferLetterFormPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [submittedRecord, setSubmittedRecord] = useState<OfferLetterRequestItem | null>(null);
 
-  // Status tracker
+  // Status tracker & student PDF download
   const [lookupEmail, setLookupEmail] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
   const [myRequests, setMyRequests] = useState<OfferLetterRequestItem[]>([]);
   const [lookupSearched, setLookupSearched] = useState(false);
+  const [downloadingOfferId, setDownloadingOfferId] = useState<number | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [pendingDownloadItem, setPendingDownloadItem] = useState<OfferLetterRequestItem | null>(null);
 
   const apiBase = (
     process.env.NEXT_PUBLIC_API_URL ||
@@ -141,6 +147,7 @@ export default function OfferLetterFormPage() {
     if (!emailToFetch.trim()) return;
     setLookupLoading(true);
     setLookupSearched(true);
+    setDownloadError(null);
     try {
       const data = await apiRequest<OfferLetterRequestItem[]>(
         `/offer-letters/my?email=${encodeURIComponent(emailToFetch.trim())}`
@@ -150,6 +157,81 @@ export default function OfferLetterFormPage() {
       setMyRequests([]);
     } finally {
       setLookupLoading(false);
+    }
+  };
+
+  const handleDownloadOwnOfferLetter = async (
+    item: OfferLetterRequestItem,
+    explicitToken?: string
+  ) => {
+    setDownloadError(null);
+    if ((item.status || "").toLowerCase() !== "issued") {
+      setDownloadError("Your Offer Letter PDF becomes downloadable once its status is 'issued'.");
+      return;
+    }
+
+    const token =
+      explicitToken ||
+      (typeof window !== "undefined" ? localStorage.getItem("user_token") : null);
+    if (!token) {
+      setPendingDownloadItem(item);
+      setAuthModalOpen(true);
+      return;
+    }
+
+    setDownloadingOfferId(item.id);
+    try {
+      const res = await fetch(`${apiBase}/offer-letters/${item.id}/pdf`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.status === 401) {
+        localStorage.removeItem("user_token");
+        setPendingDownloadItem(item);
+        setAuthModalOpen(true);
+        return;
+      }
+
+      if (!res.ok) {
+        let msg = "Unable to download your official Offer Letter PDF.";
+        try {
+          const errJson = await res.json();
+          if (errJson?.detail) msg = errJson.detail;
+        } catch {}
+        throw new Error(msg);
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const safeRef = (item.offer_letter_number || `Offer_Letter_${item.id}`).replace(
+        /[^A-Za-z0-9._-]+/g,
+        "_"
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `InternVision_${safeRef}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      setDownloadError(err?.message || "Failed to download Offer Letter PDF.");
+    } finally {
+      setDownloadingOfferId(null);
+    }
+  };
+
+  const handleStudentAuthSuccess = (authData: UserAuthData) => {
+    localStorage.setItem("user_token", authData.access_token);
+    if (authData.user_email) localStorage.setItem("user_email", authData.user_email);
+    if (authData.user_name) localStorage.setItem("user_name", authData.user_name);
+    if (authData.user_picture) localStorage.setItem("user_picture", authData.user_picture);
+    setAuthModalOpen(false);
+    const nextItem = pendingDownloadItem;
+    setPendingDownloadItem(null);
+    if (nextItem) {
+      handleDownloadOwnOfferLetter(nextItem, authData.access_token);
     }
   };
 
@@ -1212,6 +1294,13 @@ export default function OfferLetterFormPage() {
             </div>
           </div>
 
+          {downloadError && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{downloadError}</span>
+            </div>
+          )}
+
           {lookupSearched && (
             <div className="space-y-3 pt-2">
               {myRequests.length === 0 ? (
@@ -1247,8 +1336,26 @@ export default function OfferLetterFormPage() {
                         </div>
                       )}
                     </div>
-                    <div className="text-ink-500 font-mono shrink-0">
-                      {item.start_date} → {item.end_date}
+                    <div className="flex flex-col sm:items-end gap-2 shrink-0">
+                      <div className="text-ink-500 font-mono">
+                        {item.start_date} → {item.end_date}
+                      </div>
+                      {item.status?.toLowerCase() === "issued" && (
+                        <button
+                          type="button"
+                          disabled={downloadingOfferId === item.id}
+                          onClick={() => handleDownloadOwnOfferLetter(item)}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-sm disabled:opacity-50"
+                          aria-label={`Download Official Offer Letter PDF for ${item.offer_letter_number || item.full_name}`}
+                        >
+                          {downloadingOfferId === item.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          Download Offer Letter (PDF)
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))
@@ -1257,6 +1364,17 @@ export default function OfferLetterFormPage() {
           )}
         </div>
       </FadeIn>
+
+      <UserAuthModal
+        isOpen={authModalOpen}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingDownloadItem(null);
+        }}
+        onSuccess={handleStudentAuthSuccess}
+        title="Verify Your Student Account"
+        subtitle="Sign in with your registered email address to securely download your issued Offer Letter PDF."
+      />
     </div>
   );
 }
