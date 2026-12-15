@@ -37,6 +37,7 @@ import {
 import { Float } from "@/components/animations/Float";
 import ApplePreviewCarousel from "@/components/ApplePreviewCarousel";
 import AppleWhyChooseUs from "@/components/AppleWhyChooseUs";
+import StudentInternshipApplyForm from "@/components/StudentInternshipApplyForm";
 import { apiRequest, getImageUrl } from "@/lib/api-client";
 
 interface BestIntern {
@@ -164,6 +165,7 @@ const INTERNSHIP_DOMAINS: DomainTrack[] = [
 export default function HomePage() {
   const [showCourses, setShowCourses] = useState(false);
   const [featuredInterns, setFeaturedInterns] = useState<BestIntern[]>([]);
+  const [selectedTrack, setSelectedTrack] = useState<string>("");
 
   useEffect(() => {
     const fetchFeaturedInterns = async () => {
@@ -281,13 +283,13 @@ export default function HomePage() {
             className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 pt-3 w-full"
           >
             <div className="flex flex-col items-center w-full sm:w-auto">
-              <Link
-                href="/apply"
+              <a
+                href="#apply-internship"
                 className="w-full sm:w-auto px-8 py-4 font-bold bg-white text-black hover:bg-ink-100 flex items-center justify-center gap-2 transition-transform hover:-translate-y-1 shadow-2xl shadow-brand-500/20"
               >
                 Apply For Virtual Internship
                 <ArrowRight className="w-4 h-4" />
-              </Link>
+              </a>
               <p className="text-xs text-ink-300 mt-2.5 font-medium flex items-center gap-1.5 drop-shadow-sm">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> 100% Virtual • Flexible Durations (1M / 2M / 3M)
               </p>
@@ -649,12 +651,12 @@ export default function HomePage() {
               Choose your specialized track. Each program includes task allocations, 1:1 mentor code reviews, production projects, and verified digital certificates.
             </p>
           </div>
-          <Link
-            href="/apply"
+          <a
+            href="#apply-internship"
             className="px-6 py-3 font-bold bg-brand-600 hover:bg-brand-500 text-white text-xs uppercase tracking-wider rounded transition shrink-0 flex items-center gap-2"
           >
             Apply for Any Track <ArrowRight className="w-4 h-4" />
-          </Link>
+          </a>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
@@ -704,12 +706,13 @@ export default function HomePage() {
                     <span className="text-emerald-400 font-semibold">100% Virtual</span>
                   </div>
 
-                  <Link
-                    href={`/apply?role=${encodeURIComponent(domain.role)}`}
+                  <a
+                    href="#apply-internship"
+                    onClick={() => setSelectedTrack(domain.role)}
                     className="w-full py-2.5 bg-ink-900 hover:bg-brand-600 text-ink-200 hover:text-white text-xs font-bold rounded-lg border border-ink-700 hover:border-brand-500 transition-all flex items-center justify-center gap-1.5"
                   >
                     Apply for this Track <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
+                  </a>
                 </div>
               </motion.div>
             );
@@ -1017,6 +1020,11 @@ export default function HomePage() {
         <ApplePreviewCarousel />
       </motion.section>
 
+      {/* ─── STUDENT INTERNSHIP APPLY FORM SECTION ──────────────────── */}
+      <section id="apply-internship" className="scroll-mt-24 pt-10">
+        <StudentInternshipApplyForm initialRole={selectedTrack} embedded />
+      </section>
+
       {/* ─── CTA SECTION ────────────────────────────────────────────── */}
       <motion.section
         initial={{ opacity: 0, scale: 0.96 }}
@@ -1034,12 +1042,12 @@ export default function HomePage() {
               Apply today for our upcoming batch. Flexible 1, 2, or 3-month internship durations tailored to your college academic schedule.
             </p>
             <div className="pt-2">
-              <Link
-                href="/apply"
+              <a
+                href="#apply-internship"
                 className="inline-flex items-center gap-3 px-8 py-4 text-base font-bold bg-white text-black hover:bg-ink-100 transition-transform hover:-translate-y-1 shadow-lg rounded-lg"
               >
                 Start Free Application <ArrowRight className="w-5 h-5" />
-              </Link>
+              </a>
             </div>
           </div>
         </div>

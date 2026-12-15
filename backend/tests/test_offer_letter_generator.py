@@ -435,3 +435,41 @@ def test_pdf_handles_real_photo_missing_photo_and_long_addresses():
     finally:
         if os.path.exists(photo_path):
             os.remove(photo_path)
+
+
+def test_admin_only_direct_issue_endpoint(monkeypatch):
+    monkeypatch.setattr(email_helpers, "_send_mime_message", lambda **kwargs: None)
+    student_token = create_access_token({"sub": "student@example.com", "role": "user"})
+    payload = {
+        "full_name": "Karan Patel",
+        "email": "karan@example.com",
+        "phone": "+91 9876543210",
+        "college_name": "COEP Pune",
+        "internship_domain": "Python Development & Automation",
+        "duration": "2 Months",
+        "start_date": "2026-06-01",
+        "end_date": "2026-07-31",
+        "internship_mode": "Virtual / Remote",
+    }
+
+    assert client.post("/api/admin/offer-letters/issue", json=payload).status_code == 401
+    assert (
+        client.post(
+            "/api/admin/offer-letters/issue",
+            headers={"Authorization": f"Bearer {student_token}"},
+            json=payload,
+        ).status_code
+        in (401, 403)
+    )
+
+    admin_token = _get_admin_token()
+    res = client.post(
+        "/api/admin/offer-letters/issue",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json=payload,
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["status"] == "issued"
+    assert body["offer_letter_number"].startswith("IVT/OL/")
+    assert body["email_sent_at"] is not None
