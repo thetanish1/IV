@@ -125,6 +125,11 @@ class OfferLetterRequestResponse(BaseModel):
     declaration_accepted: bool
     status: str
     offer_letter_number: Optional[str] = None
+    issued_at: Optional[datetime] = None
+    email_sent_at: Optional[datetime] = None
+    email_recipients: Optional[str] = None
+    email_error: Optional[str] = None
+    email_warning: Optional[str] = None
     admin_notes: Optional[str] = None
     created_at: datetime
     updated_at: datetime

@@ -59,8 +59,21 @@ class OfferLetterRequest(Base):
     # Verification & Admin Workflow
     declaration_accepted = Column(Boolean, default=True, nullable=False)
     status = Column(String(50), default="pending", index=True)  # pending, verified, issued, needs_correction
-    offer_letter_number = Column(String(100), nullable=True)
+    offer_letter_number = Column(String(100), nullable=True, unique=True)
+    issued_at = Column(DateTime, nullable=True)
+    email_sent_at = Column(DateTime, nullable=True)
+    email_recipients = Column(Text, nullable=True)
+    email_error = Column(Text, nullable=True)
     admin_notes = Column(Text, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class OfferLetterSequence(Base):
+    """Per-year atomic sequence counter for IVT/OL/YYYY/NNNN offer letter numbers."""
+
+    __tablename__ = "offer_letter_sequences"
+
+    year = Column(Integer, primary_key=True)
+    last_seq = Column(Integer, nullable=False, default=0)

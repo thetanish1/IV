@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "internvisiontechhr@gmail.com"
     SMTP_FROM_NAME: str = "InternVision Tech HR"
     SMTP_TLS: bool = True
+
+    # Offer Letter Generator & Public Portal URLs
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
+    OFFER_LETTER_SIGNATORY_NAME: str = "Authorized Signatory"
+    OFFER_LETTER_SIGNATORY_TITLE: str = "Director, Human Resources & Internships"
     # Cloudinary Object Storage Settings (for Resumes & Assets)
     CLOUDINARY_CLOUD_NAME: str = ""
     CLOUDINARY_API_KEY: str = ""
