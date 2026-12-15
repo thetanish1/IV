@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import ipaddress
 import logging
+import math
 import os
 import socket
 from datetime import datetime
@@ -271,35 +272,89 @@ class _PhotoPlaceholderFlowable(Flowable):
 class _OfficialSealFlowable(Flowable):
     """Vector circular official company seal for InternVision Tech."""
 
-    def __init__(self, size: float = 24 * mm):
+    def __init__(self, size: float = 26 * mm):
         super().__init__()
         self.width = size
         self.height = size
 
+    def _draw_curved_text(
+        self,
+        canvas,
+        text_str: str,
+        cx: float,
+        cy: float,
+        radius: float,
+        center_angle: float,
+        step_rad: float,
+        clockwise: bool,
+        font_size: float,
+    ) -> None:
+        canvas.setFont("Helvetica-Bold", font_size)
+        n = len(text_str)
+        if n == 0:
+            return
+        half_span = ((n - 1) / 2.0) * step_rad
+        for idx, ch in enumerate(text_str):
+            if clockwise:
+                alpha = center_angle + half_span - idx * step_rad
+                rot_deg = math.degrees(alpha) - 90.0
+            else:
+                alpha = center_angle - half_span + idx * step_rad
+                rot_deg = math.degrees(alpha) + 90.0
+            x = cx + radius * math.cos(alpha)
+            y = cy + radius * math.sin(alpha)
+            canvas.saveState()
+            canvas.translate(x, y)
+            canvas.rotate(rot_deg)
+            canvas.drawCentredString(0, -font_size * 0.35, ch)
+            canvas.restoreState()
+
     def draw(self) -> None:
         c = self.canv
         c.saveState()
-        r = min(self.width, self.height) / 2.0 - 1.5
+        outer_r = min(self.width, self.height) / 2.0 - 1.5
+        mid_r = outer_r - 2.6
+        inner_r = outer_r * 0.62
+        text_r = (mid_r + inner_r) / 2.0
         cx = self.width / 2.0
         cy = self.height / 2.0
 
         c.setStrokeColor(BRAND_BLUE)
         c.setLineWidth(1.5)
-        c.circle(cx, cy, r, stroke=1, fill=0)
+        c.circle(cx, cy, outer_r, stroke=1, fill=0)
 
         c.setLineWidth(0.6)
-        c.circle(cx, cy, r - 3.2, stroke=1, fill=0)
-        c.circle(cx, cy, r * 0.56, stroke=1, fill=0)
+        c.circle(cx, cy, mid_r, stroke=1, fill=0)
+        c.circle(cx, cy, inner_r, stroke=1, fill=0)
 
         c.setFillColor(BRAND_BLUE)
-        c.setFont("Helvetica-Bold", 5.8)
-        c.drawCentredString(cx, cy + r * 0.64, "INTERNVISION TECH")
-        c.drawCentredString(cx, cy - r * 0.74, "OFFICIAL SEAL")
+        self._draw_curved_text(
+            c,
+            "INTERNVISION TECH",
+            cx,
+            cy,
+            text_r,
+            math.pi / 2.0,
+            0.155,
+            clockwise=True,
+            font_size=5.3,
+        )
+        self._draw_curved_text(
+            c,
+            "OFFICIAL SEAL",
+            cx,
+            cy,
+            text_r,
+            -math.pi / 2.0,
+            0.175,
+            clockwise=False,
+            font_size=5.3,
+        )
 
-        c.setFont("Helvetica-Bold", 6.2)
-        c.drawCentredString(cx, cy + 2, "VERIFIED")
-        c.setFont("Helvetica", 5.2)
-        c.drawCentredString(cx, cy - 6, "HR & INTERNSHIPS")
+        c.setFont("Helvetica-Bold", 6.5)
+        c.drawCentredString(cx, cy + 1.8, "VERIFIED")
+        c.setFont("Helvetica", 4.9)
+        c.drawCentredString(cx, cy - 5.5, "OFFER DESK")
         c.restoreState()
 
 
@@ -724,10 +779,10 @@ def build_offer_letter_pdf_bytes(record: Any, offer_number_override: Optional[st
 
     seal_block = Table(
         [
-            [_OfficialSealFlowable(size=22 * mm)],
+            [_OfficialSealFlowable(size=26 * mm)],
             [Paragraph("Official Company Seal", styles["seal_caption"])],
         ],
-        colWidths=[32 * mm],
+        colWidths=[34 * mm],
     )
     seal_block.setStyle(
         TableStyle(
